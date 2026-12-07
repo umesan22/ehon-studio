@@ -20,7 +20,7 @@ Issue の ID と GitHub の番号の対応。依存関係は ID で書く。
 | Task09 | #14 | 文章生成（StoryEngine） | M4 モデルとパイプライン | Task08（#13）、Spike04（#4） |
 | Task10 | #15 | 画像生成（ImageEngine） | M4 モデルとパイプライン | Task08（#13）、Spike03（#3） |
 | Task11 | #16 | 文字入れ（画像加工） | M4 モデルとパイプライン | Task06（#11）、Spike05（#5） |
-| Task12 | #17 | 音声合成: 共通の処理と Kokoro | M4 モデルとパイプライン | Task08（#13）、Spike01（#1）、Spike02（#2） |
+| Task12 | #17 | 音声合成: 共通の処理と Kokoro | M4 モデルとパイプライン | Task08（#13）、Spike01（#1）、Spike02（#2）、Spike05（#5） |
 | Task13 | #18 | 音声合成: Qwen3-TTS と自動切り替え（対応しない。Spike01 の結論で Qwen3-TTS を使わないため） | M4 モデルとパイプライン | Task12（#17）、Spike01（#1） |
 | Task14 | #19 | パイプライン、ジョブ管理、進捗 | M4 モデルとパイプライン | Task07（#12）、Task08（#13）、Task11（#16） |
 | Task15 | #20 | API | M5 APIと画面 | Task14（#19） |
@@ -30,7 +30,7 @@ Issue の ID と GitHub の番号の対応。依存関係は ID で書く。
 | Task19 | #24 | 画面: 読み方辞書の編集 | M5 APIと画面 | Task18（#23） |
 | Task20 | #25 | 複数ページとキャラの統一 | M5 APIと画面 | Task14（#19）、Task15（#20）、Task18（#23） |
 | Task21 | #26 | Electron の起動とサーバー管理 | M6 デスクトップ | Task16（#21） |
-| Task22 | #27 | 初回セットアップ | M6 デスクトップ | Task15（#20）、Task21（#26） |
+| Task22 | #27 | 初回セットアップ | M6 デスクトップ | Task15（#20）、Task21（#26）、Spike05（#5） |
 | Task23 | #28 | dmg / exe の自動ビルド | M6 デスクトップ | Task22（#27） |
 | Task24 | #29 | サンプル絵本のページ | M7 公開 | Task18（#23）、Task20（#25） |
 | Task25 | #30 | README とデモ | M7 公開 | Task23（#28）、Task24（#29） |
