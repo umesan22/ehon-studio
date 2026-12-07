@@ -1,0 +1,51 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# Electron build
+desktop/out/
+desktop/release/
+
+# Local data: generated books, downloaded models, user dictionary
+data/
+*.safetensors
+*.gguf
+*.onnx
+*.pt
+*.bin
+
+# Generated media outside samples/
+*.wav
+*.mp3
+!samples/**/*.wav
+
+# Spike outputs
+scripts/spike/out/
+
+# Env and OS
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+
+# Local-only handoff docs (never committed or pushed)
+HANDOFF_ALL.md
+docs/handoff.md
+docs/design.md
+
+# Claude Code local settings
+.claude/settings.local.json
