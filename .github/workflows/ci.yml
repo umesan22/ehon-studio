@@ -51,7 +51,7 @@ jobs:
             echo "::notice::backend/pyproject.toml does not exist yet. Skipping backend checks."
           fi
       - if: steps.target.outputs.present == 'true'
-        uses: astral-sh/setup-uv@v10
+        uses: astral-sh/setup-uv@v10.4.2 # this action publishes no major tags
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
