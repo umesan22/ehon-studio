@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Local-only docs are not committed
         run: |
-          found="$(git ls-files HANDOFF_ALL.md docs/handoff.md docs/design.md)"
+          found="$(git ls-files HANDOFF_ALL.md docs/handoff.md docs/design.md ci-probe.md)"
           if [ -n "$found" ]; then
             echo "::error::Local-only docs are committed. Remove them from Git:"
             echo "$found"
