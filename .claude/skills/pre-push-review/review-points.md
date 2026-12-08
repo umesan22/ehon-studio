@@ -13,7 +13,7 @@
 - 判断のために、リポジトリのほかのファイル（HEAD の内容）、AGENTS.md、`docs/decisions/`、`docs/licenses.md`、`docs/issues.md` を読んでかまいません。`docs/design.md`、`docs/handoff.md`、`HANDOFF_ALL.md` は開かず、`basis` にも書きません。
 - どの回でも、前回までの記録にない指摘と、直っていない指摘が1つでもあると push が止まります。推測や好みは書かないでください。
 - すべての観点を見てください。返す前に P01〜P17 を1つずつ見直します。並びは直す順の目安です。
-- 2回目以降、P16 と P17 は前回のレビューのあとに変わった行（`work/diff-since-last.patch`）だけを見ます。ほかの観点は差分の全体を見ます。
+- 2回目以降、P16 と P17 は前回のレビューのあとに変わった行（`work/diff-since-last.patch` の `+` の行）だけを見ます。それ以外の行への P16 と P17 の新しい指摘は出しません（前回までの記録で `fix` のものが直っていないときの `unfixed` は出します）。ほかの観点は差分の全体を見ます。
 
 次のものは別の仕組みが確かめているので、指摘しません。
 
@@ -270,7 +270,7 @@
 
 ## P16 不要なコメント
 
-**見るところ**: 差分で追加したコメントと docstring のうち、消しても読み手が失うものがないもの。挙げた形に当たると言い切れないときは出さない。
+**見るところ**: （2回目以降は `work/diff-since-last.patch` の `+` の行だけ）差分で追加したコメントと docstring のうち、消しても読み手が失うものがないもの。挙げた形に当たると言い切れないときは出さない。
 
 - コードの動きを言い換えただけのコメント。例: `count += 1  # increment count`、`for page in pages:` の上の `# loop over pages`、`return result  # return the result`、`setLoading(true)` の上の `// set loading to true`。
 - 関数やクラスの名前と引数を言い換えただけの docstring。例: `def load_book(book_id: str) -> Book:` の `"""Load a book."""`。
@@ -290,7 +290,7 @@
 
 ## P17 無駄な書き方
 
-**見るところ**: 差分で追加したコードのうち、同じ動きをもっと短く、意図がはっきり分かる書き方に、その場で置き換えられるもの。挙げた形に当たると言い切れないときは出さない。
+**見るところ**: （2回目以降は `work/diff-since-last.patch` の `+` の行だけ）差分で追加したコードのうち、同じ動きをもっと短く、意図がはっきり分かる書き方に、その場で置き換えられるもの。挙げた形に当たると言い切れないときは出さない。
 
 - TypeScript / JavaScript:
   - 空の配列を作って `for` / `forEach` で `push` している → `map`、`filter`、`flatMap`
