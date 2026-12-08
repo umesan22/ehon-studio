@@ -20,7 +20,7 @@ Usage:
 
 Writes <out>/<engine>[-<voice>]/case<N>.wav and results.json (load seconds,
 per-sentence synthesis seconds, peak memory, device actually used).
-"""
+"""  # noqa: E501 (usage lines are copy-pasteable commands)
 
 from __future__ import annotations
 
@@ -100,9 +100,7 @@ def load_qwen(repo: str, device: str) -> Callable[[str], tuple[np.ndarray, int]]
     )
 
     def synth(text: str) -> tuple[np.ndarray, int]:
-        wavs, sr = model.generate_custom_voice(
-            text=text, language="Japanese", speaker=QWEN_SPEAKER
-        )
+        wavs, sr = model.generate_custom_voice(text=text, language="Japanese", speaker=QWEN_SPEAKER)
         return np.asarray(wavs[0], dtype=np.float32), int(sr)
 
     return synth
@@ -142,8 +140,9 @@ def predownload(engine: str, voice: str | None) -> None:
             subprocess.run([sys.executable, "-m", "unidic", "download"], check=True)
 
 
-def run_on(device: str, engine: str, voice: str | None, cases: list[dict[str, Any]],
-           out_dir: Path) -> dict[str, Any]:
+def run_on(
+    device: str, engine: str, voice: str | None, cases: list[dict[str, Any]], out_dir: Path
+) -> dict[str, Any]:
     torch.manual_seed(0)
     with MemorySampler() as mem:
         start = time.perf_counter()
@@ -164,14 +163,16 @@ def run_on(device: str, engine: str, voice: str | None, cases: list[dict[str, An
             wav = out_dir / f"case{case['id']}.wav"
             sf.write(wav, audio, sr, subtype="PCM_16")
             duration = len(audio) / sr
-            sentences.append({
-                "id": case["id"],
-                "text": case["text"],
-                "wav": wav.name,
-                "synth_seconds": round(seconds, 2),
-                "audio_seconds": round(duration, 2),
-                "realtime_factor": round(seconds / duration, 2) if duration else None,
-            })
+            sentences.append(
+                {
+                    "id": case["id"],
+                    "text": case["text"],
+                    "wav": wav.name,
+                    "synth_seconds": round(seconds, 2),
+                    "audio_seconds": round(duration, 2),
+                    "realtime_factor": round(seconds / duration, 2) if duration else None,
+                }
+            )
             print(f"  case{case['id']}: {seconds:.1f}s for {duration:.1f}s of audio")
 
     synth_times = [s["synth_seconds"] for s in sentences]
@@ -222,11 +223,13 @@ def main() -> None:
             result["ok"] = True
             break
         except Exception as exc:  # record the failure and fall back to the next device
-            result["attempts"].append({
-                "device": device,
-                "error": f"{type(exc).__name__}: {exc}",
-                "traceback": traceback.format_exc(limit=5),
-            })
+            result["attempts"].append(
+                {
+                    "device": device,
+                    "error": f"{type(exc).__name__}: {exc}",
+                    "traceback": traceback.format_exc(limit=5),
+                }
+            )
             print(f"[{label}] {device} failed: {exc}")
     else:
         result["ok"] = False
@@ -234,8 +237,11 @@ def main() -> None:
     (out_dir / "results.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(json.dumps({k: v for k, v in result.items() if k != "sentences"},
-                     ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {k: v for k, v in result.items() if k != "sentences"}, ensure_ascii=False, indent=2
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -1,0 +1,11 @@
+version: 2
+updates:
+  # uv (/backend) and npm (/frontend, /desktop) are added by Task01, Task02 and Task21,
+  # when those folders exist.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        update-types: [minor, patch]
