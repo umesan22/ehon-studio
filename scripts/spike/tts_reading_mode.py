@@ -87,7 +87,8 @@ def load() -> Callable[[str], np.ndarray]:
 
     def synth(text: str) -> np.ndarray:
         chunks = [
-            np.asarray(r.audio, dtype=np.float32) for r in pipeline(text, voice=VOICE)
+            np.asarray(r.audio, dtype=np.float32)
+            for r in pipeline(text, voice=VOICE)
             if r.audio is not None
         ]
         return np.concatenate(chunks)
@@ -95,8 +96,9 @@ def load() -> Callable[[str], np.ndarray]:
     return synth
 
 
-def synth_joined(synth: Callable[[str], np.ndarray], parts: list[str],
-                 gap_seconds: float) -> np.ndarray:
+def synth_joined(
+    synth: Callable[[str], np.ndarray], parts: list[str], gap_seconds: float
+) -> np.ndarray:
     gap = np.zeros(int(SAMPLE_RATE * gap_seconds), dtype=np.float32)
     pieces: list[np.ndarray] = []
     for i, part in enumerate(parts):
@@ -126,8 +128,7 @@ def run_modes(synth: Callable[[str], np.ndarray], out_dir: Path) -> list[dict[st
     return records
 
 
-def run_split(synth: Callable[[str], np.ndarray], mode: str,
-              out_dir: Path) -> list[dict[str, Any]]:
+def run_split(synth: Callable[[str], np.ndarray], mode: str, out_dir: Path) -> list[dict[str, Any]]:
     cases = {c["id"]: c for c in json.loads(CASES_PATH.read_text(encoding="utf-8"))}
     # (name, input text, splitter, gap seconds); gap None means one-shot synthesis.
     plans: list[tuple[str, str, Callable[[str], list[str]], float | None]] = [
@@ -145,8 +146,13 @@ def run_split(synth: Callable[[str], np.ndarray], mode: str,
     records = []
     for name, text, splitter, gap in plans:
         parts = [text] if gap is None else splitter(text)
-        record: dict[str, Any] = {"name": name, "mode": mode, "input": text,
-                                  "parts": parts, "gap_seconds": gap}
+        record: dict[str, Any] = {
+            "name": name,
+            "mode": mode,
+            "input": text,
+            "parts": parts,
+            "gap_seconds": gap,
+        }
         audio = synth(text) if gap is None else synth_joined(synth, parts, gap)
         write(out_dir, name, audio, record)
         records.append(record)
@@ -175,8 +181,13 @@ def main() -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
         records = run_split(synth, args.mode, out_dir)
 
-    result = {"engine": "kokoro", "model": KOKORO_REPO, "voice": VOICE,
-              "torch": torch.__version__, "records": records}
+    result = {
+        "engine": "kokoro",
+        "model": KOKORO_REPO,
+        "voice": VOICE,
+        "torch": torch.__version__,
+        "records": records,
+    }
     (out_dir / "results.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
     )

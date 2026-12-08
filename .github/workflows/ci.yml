@@ -1,0 +1,177 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EHON_FAKE_MODELS: "1"
+  # Never download real models in CI.
+  HF_HUB_OFFLINE: "1"
+
+jobs:
+  repo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Local-only docs are not committed
+        run: |
+          found="$(git ls-files HANDOFF_ALL.md docs/handoff.md docs/design.md)"
+          if [ -n "$found" ]; then
+            echo "::error::Local-only docs are committed. Remove them from Git:"
+            echo "$found"
+            exit 1
+          fi
+
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - id: target
+        name: Check for backend/
+        working-directory: .
+        run: |
+          if [ -f backend/pyproject.toml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::backend/pyproject.toml does not exist yet. Skipping backend checks."
+          fi
+      - if: steps.target.outputs.present == 'true'
+        uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - if: steps.target.outputs.present == 'true'
+        name: Lock file is up to date
+        run: uv lock --check
+      - if: steps.target.outputs.present == 'true'
+        name: Install
+        run: uv sync --locked
+      - if: steps.target.outputs.present == 'true'
+        name: ruff format
+        run: uv run ruff format --check . ../scripts
+      - if: steps.target.outputs.present == 'true'
+        name: ruff check
+        run: uv run ruff check . ../scripts
+      - if: steps.target.outputs.present == 'true'
+        name: pytest
+        run: uv run pytest
+      - if: steps.target.outputs.present == 'true'
+        name: Forbidden dependencies (docs/licenses.md)
+        run: |
+          tree="$(uv tree --all-groups)"
+          pattern='(^|[^A-Za-z0-9_.-])(kokoro|phonemizer|phonemizer-fork|espeakng-loader|num2words) v[0-9]'
+          found="$(printf '%s\n' "$tree" | grep -oE "$pattern" \
+            | sed -E 's/^[^A-Za-z0-9]*//; s/ v[0-9]$//' | sort -u || true)"
+          if [ -n "$found" ]; then
+            echo "::error::Forbidden dependencies found (see docs/licenses.md):"
+            echo "$found"
+            exit 1
+          fi
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - id: target
+        name: Check for frontend/
+        working-directory: .
+        run: |
+          if [ -f frontend/package.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::frontend/package.json does not exist yet. Skipping frontend checks."
+          fi
+      - if: steps.target.outputs.present == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - if: steps.target.outputs.present == 'true'
+        name: Install
+        run: npm ci
+      - if: steps.target.outputs.present == 'true'
+        name: Lint
+        run: npm run lint
+      - if: steps.target.outputs.present == 'true'
+        name: Test
+        run: npm test
+      - if: steps.target.outputs.present == 'true'
+        name: Build
+        run: npm run build
+
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - id: target
+        name: Check for desktop/
+        working-directory: .
+        run: |
+          if [ -f desktop/package.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::desktop/package.json does not exist yet. Skipping desktop checks."
+          fi
+      - if: steps.target.outputs.present == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - if: steps.target.outputs.present == 'true'
+        name: Install
+        run: npm ci
+      - if: steps.target.outputs.present == 'true'
+        name: Lint
+        run: npm run lint
+      - if: steps.target.outputs.present == 'true'
+        name: Test
+        run: npm test
+      - if: steps.target.outputs.present == 'true'
+        name: Build
+        run: npm run build
+
+  # The only required check on main (ruleset "main"). Do not rename.
+  ci-ok:
+    if: always()
+    needs: [repo, backend, frontend, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: All jobs succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          failed="$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success") | .key')"
+          if [ -n "$failed" ]; then
+            echo "::error::These jobs did not succeed:"
+            echo "$failed"
+            exit 1
+          fi

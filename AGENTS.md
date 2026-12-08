@@ -38,4 +38,6 @@ Python（FastAPI）のバックエンド、React + TypeScript のフロント、
 - 本物のモデルをダウンロードする確認は行わない（検討Issue Spike01〜Spike04 を除く）。必要なコマンドを PR の「実機での確認が必要なこと」に書く
 - バックエンドの確認（Task01 以降）: cd backend && uv run ruff format --check . && uv run ruff check . && uv run pytest
 - フロントの確認（Task02 以降）: cd frontend && npm run lint && npm test && npm run build
+- デスクトップの確認（Task21 以降）: cd desktop && npm run lint && npm test && npm run build
+- CI（`.github/workflows/ci.yml`）は上の確認コマンドを PR ごとに実行する。結果は `ci-ok` で見る
 - PR を出す前に、Issue の「受け入れ条件」をすべて自分で確認する

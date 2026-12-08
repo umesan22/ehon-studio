@@ -76,11 +76,7 @@ class MemorySampler:
 
     def _sample(self) -> None:
         rss = self.process.memory_info().rss
-        mps = (
-            torch.mps.driver_allocated_memory()
-            if torch.backends.mps.is_available()
-            else 0
-        )
+        mps = torch.mps.driver_allocated_memory() if torch.backends.mps.is_available() else 0
         self.peak_rss = max(self.peak_rss, rss)
         self.peak_mps = max(self.peak_mps, mps)
         self.peak_total = max(self.peak_total, rss + mps)
@@ -131,9 +127,7 @@ def generate(
         _pipe: Any, step: int, _timestep: Any, callback_kwargs: dict[str, Any]
     ) -> dict[str, Any]:
         sync(device)
-        steps.append(
-            {"step": step + 1, "seconds": round(time.perf_counter() - start, 2)}
-        )
+        steps.append({"step": step + 1, "seconds": round(time.perf_counter() - start, 2)})
         print(f"    step {step + 1}/{STEPS}: {steps[-1]['seconds']}s")
         return callback_kwargs
 
@@ -234,9 +228,7 @@ def main() -> None:
         first = None
         for seed in SEEDS:
             print(f"  text-to-image seed {seed}")
-            image, record = generate(
-                pipe, device, seed, PROMPT, prompt_embeds=embeds[PROMPT]
-            )
+            image, record = generate(pipe, device, seed, PROMPT, prompt_embeds=embeds[PROMPT])
             name = f"fox-forest-seed{seed}.png"
             image.save(out_dir / name)
             record.update({"kind": "text", "file": name, "memory": mem.snapshot()})

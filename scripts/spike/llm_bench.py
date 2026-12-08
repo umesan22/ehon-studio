@@ -59,7 +59,7 @@ SYSTEM_PROMPT = """あなたは子ども向けの絵本作家です。指示さ�
 - 会話文は「」で囲み、「」の直前で地の文を句点で終える。
 
 挿絵の指示文（image_prompt）の決まり:
-- 英語で書く。主人公の服の色や帽子などの目印を大げさに入れる。"""
+- 英語で書く。主人公の服の色や帽子などの目印を大げさに入れる。"""  # noqa: E501 (prompt text used as-is in Spike04)
 
 USER_PROMPT = """テーマ: キツネの絵本
 対象年齢: 3〜5歳
@@ -138,9 +138,7 @@ def check(obj: dict[str, Any] | None) -> dict[str, Any]:
     chars = len(re.sub(r"\s", "", text)) if isinstance(text, str) else None
     kana_only = bool(isinstance(text, str) and text and KANA_ONLY.fullmatch(text))
     within = chars is not None and chars <= MAX_CHARS
-    english = (
-        isinstance(image_prompt, str) and image_prompt.isascii() and bool(image_prompt)
-    )
+    english = isinstance(image_prompt, str) and image_prompt.isascii() and bool(image_prompt)
     return {
         "has_keys": has_keys,
         "chars": chars,
@@ -171,9 +169,7 @@ def build_inputs(tokenizer: Any, device: str) -> tuple[dict[str, Any], str]:
     if SYSTEM_PROMPT not in rendered:
         placement = "user"
         merged = [{"role": "user", "content": f"{SYSTEM_PROMPT}\n\n{USER_PROMPT}"}]
-        rendered = tokenizer.apply_chat_template(
-            merged, add_generation_prompt=True, tokenize=False
-        )
+        rendered = tokenizer.apply_chat_template(merged, add_generation_prompt=True, tokenize=False)
     ids = tokenizer(rendered, return_tensors="pt", add_special_tokens=False)
     return {k: v.to(device) for k, v in ids.items()}, placement
 
@@ -221,11 +217,7 @@ def main() -> None:
     with MemorySampler() as mem:
         start = time.perf_counter()
         tokenizer = AutoTokenizer.from_pretrained(repo)
-        model = (
-            AutoModelForCausalLM.from_pretrained(repo, dtype=torch.bfloat16)
-            .to(device)
-            .eval()
-        )
+        model = AutoModelForCausalLM.from_pretrained(repo, dtype=torch.bfloat16).to(device).eval()
         sync(device)
         result["load_seconds"] = round(time.perf_counter() - start, 2)
         result["after_load_mps_gb"] = gb(mem.peak_mps)
