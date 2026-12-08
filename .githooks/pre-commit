@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Mechanical checks on the staged changes. Enable once per clone:
+#   git config core.hooksPath .githooks
+# Tests run in the pre-push-review skill; the build runs only in CI.
+# Linters read the working tree, so a partly staged file is checked as it is on disk.
+
+set -u
+
+# Same version as CI until backend/ pins its own ruff in uv.lock.
+RUFF_VERSION="0.17.6"
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root" || exit 1
+
+failures=()
+fail() {
+  failures+=("$1")
+}
+skip() {
+  echo "pre-commit: skipped: $1" >&2
+}
+
+# Added, copied, modified or renamed files only: deleting a file is always allowed.
+staged=()
+while IFS= read -r -d '' path; do
+  staged+=("$path")
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ "${#staged[@]}" -eq 0 ]; then
+  exit 0
+fi
+
+# 1. Local-only docs (AGENTS.md).
+# 2. data/, model files, and generated images and audio outside samples/.
+py_files=()
+backend_deps=false
+frontend_touched=false
+desktop_touched=false
+for path in "${staged[@]}"; do
+  case "$path" in
+    HANDOFF_ALL.md | docs/handoff.md | docs/design.md)
+      fail "local-only doc is staged: $path (unstage it with: git restore --staged $path)"
+      ;;
+  esac
+  case "$path" in
+    data/*)
+      fail "file under data/ is staged: $path"
+      ;;
+    *.safetensors | *.pth | *.pt | *.onnx | *.gguf | *.bin)
+      fail "model file is staged: $path"
+      ;;
+    samples/*) ;;
+    *.png | *.jpg | *.wav | *.mp3)
+      fail "generated image or audio outside samples/ is staged: $path"
+      ;;
+  esac
+  case "$path" in
+    *.py) py_files+=("$path") ;;
+  esac
+  case "$path" in
+    backend/uv.lock | backend/pyproject.toml) backend_deps=true ;;
+    frontend/*) frontend_touched=true ;;
+    desktop/*) desktop_touched=true ;;
+  esac
+done
+
+# 3. Trailing whitespace and conflict markers.
+if ! check_out="$(git diff --cached --check 2>&1)"; then
+  fail "git diff --cached --check failed:
+$check_out"
+fi
+
+# 4. ruff on staged Python files.
+if [ "${#py_files[@]}" -gt 0 ]; then
+  ruff_cmd=()
+  if [ -f backend/pyproject.toml ] && command -v uv > /dev/null; then
+    ruff_cmd=(uv run --quiet --project backend ruff)
+  elif command -v uvx > /dev/null; then
+    ruff_cmd=(uvx --quiet "ruff@$RUFF_VERSION")
+  else
+    skip "ruff (uv is not installed)"
+  fi
+  if [ "${#ruff_cmd[@]}" -gt 0 ]; then
+    if ! out="$("${ruff_cmd[@]}" format --check -- "${py_files[@]}" 2>&1)"; then
+      fail "ruff format --check failed:
+$out"
+    fi
+    if ! out="$("${ruff_cmd[@]}" check -- "${py_files[@]}" 2>&1)"; then
+      fail "ruff check failed:
+$out"
+    fi
+  fi
+fi
+
+# 5. Lock file and forbidden dependencies (docs/licenses.md).
+if $backend_deps && [ -f backend/pyproject.toml ]; then
+  if ! command -v uv > /dev/null; then
+    skip "uv lock --check and forbidden dependencies (uv is not installed)"
+  else
+    if ! out="$(cd backend && uv lock --check 2>&1)"; then
+      fail "uv lock --check failed:
+$out"
+    fi
+    # Keep this pattern in sync with the backend job in .github/workflows/ci.yml.
+    pattern='(^|[^A-Za-z0-9_.-])(kokoro|phonemizer|phonemizer-fork|espeakng-loader|num2words) v[0-9]'
+    if ! tree="$(cd backend && uv tree --all-groups 2>&1)"; then
+      fail "uv tree failed:
+$tree"
+    else
+      found="$(printf '%s\n' "$tree" | grep -oE "$pattern" \
+        | sed -E 's/^[^A-Za-z0-9]*//; s/ v[0-9]$//' | sort -u || true)"
+      if [ -n "$found" ]; then
+        fail "forbidden dependencies found (see docs/licenses.md):
+$found"
+      fi
+    fi
+  fi
+fi
+
+# 6. npm run lint in frontend/ and desktop/.
+lint_npm() {
+  local dir="$1"
+  if [ ! -f "$dir/package.json" ]; then
+    return
+  fi
+  if ! command -v npm > /dev/null; then
+    skip "npm run lint in $dir/ (npm is not installed)"
+    return
+  fi
+  if [ ! -d "$dir/node_modules" ]; then
+    fail "$dir/node_modules is missing. Run: cd $dir && npm ci"
+    return
+  fi
+  if ! out="$(npm --prefix "$dir" run --silent lint 2>&1)"; then
+    fail "npm run lint failed in $dir/:
+$out"
+  fi
+}
+if $frontend_touched; then
+  lint_npm frontend
+fi
+if $desktop_touched; then
+  lint_npm desktop
+fi
+
+if [ "${#failures[@]}" -gt 0 ]; then
+  echo "pre-commit: commit stopped." >&2
+  for message in "${failures[@]}"; do
+    echo "" >&2
+    echo "- $message" >&2
+  done
+  exit 1
+fi
+exit 0
