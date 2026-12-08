@@ -40,4 +40,6 @@ Python（FastAPI）のバックエンド、React + TypeScript のフロント、
 - フロントの確認（Task02 以降）: cd frontend && npm run lint && npm test && npm run build
 - デスクトップの確認（Task21 以降）: cd desktop && npm run lint && npm test && npm run build
 - CI（`.github/workflows/ci.yml`）は上の確認コマンドを PR ごとに実行する。結果は `ci-ok` で見る
+- clone したら `git config core.hooksPath .githooks` で pre-commit（`.githooks/pre-commit`）を有効にする
+- push の前に `pre-push-review` スキル（`.claude/skills/pre-push-review/`）を回す。回していない HEAD の push は Claude Code のフックが止める
 - PR を出す前に、Issue の「受け入れ条件」をすべて自分で確認する
