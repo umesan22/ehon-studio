@@ -21,7 +21,7 @@ Python（FastAPI）のバックエンド、React + TypeScript のフロント、
 ## 決まり
 
 - Python 3.12 + uv。パッケージは backend/ehon/。整形と検査は ruff、テストは pytest
-- Node 22 + npm。フロントは frontend/、デスクトップは desktop/
+- Node 26 + npm。フロントは frontend/、デスクトップは desktop/
 - モノレポ。backend/、frontend/、desktop/、docs/ を1つのリポジトリに置く
 - 生成サーバーのポートは開発時 8765 固定。データは ./data/（Git に入れない）
 - Python のテストは backend/tests/test_<モジュール名>.py。関数の引数と戻り値には必ず型を付ける
