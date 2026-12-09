@@ -57,11 +57,11 @@ def test_settings_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
 
 def test_schemas_reject_unknown_values() -> None:
     with pytest.raises(ValidationError):
-        Book(id="abcdef01", request_text="x", age_range="4-6")  # type: ignore[arg-type]
+        Book.model_validate({"id": "abcdef01", "request_text": "x", "age_range": "4-6"})
     with pytest.raises(ValidationError):
-        Book(id="abcdef01", request_text="x", art_style="pixel")  # type: ignore[arg-type]
+        Book.model_validate({"id": "abcdef01", "request_text": "x", "art_style": "pixel"})
     with pytest.raises(ValidationError):
-        Page(index=1, status="queued")  # type: ignore[arg-type]
+        Page.model_validate({"index": 1, "status": "queued"})
 
 
 def test_create_writes_book_json(store: BookStore, tmp_path: Path) -> None:
