@@ -81,7 +81,22 @@ MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GP
 | numpy | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | torch、diffusers など |
 | graceful-fs（npm） | BlueOak-1.0.0 | electron の取得に使う部品 |
 
-Vite、TypeScript、electron-builder などの開発用の道具は配布物に入らないので、ここでは確かめていない。
+### 画面の開発用の道具
+
+この節の確認日は 2026-12-09。
+
+`frontend/package-lock.json` の devDependencies（Vite、TypeScript、oxlint、Vitest、jsdom、Testing Library など）と、その間接の依存を確かめた。GPL と LGPL のものはない。どれも開発、テスト、ビルドのときだけ使い、配布物には入らない。
+
+MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GPL や LGPL ではなく、許容する。
+
+| 部品 | ライセンス | 入る経路 |
+| --- | --- | --- |
+| lightningcss（と OS ごとの `lightningcss-*`） | MPL-2.0 | vite（CSS の変換） |
+| lru-cache | BlueOak-1.0.0 | jsdom |
+| picocolors | ISC | vite（postcss）、@testing-library/dom |
+| saxes | ISC | jsdom |
+
+electron-builder などのデスクトップの開発用の道具は、まだ確かめていない。
 
 ## 配布物に入る部品
 

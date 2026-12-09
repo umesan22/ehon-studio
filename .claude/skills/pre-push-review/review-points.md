@@ -17,8 +17,8 @@
 
 次のものは別の仕組みが確かめているので、指摘しません。
 
-- 整形、import の順、未使用の import と変数、`== True` / `== None` の比較、行の長さ、型注釈があるかどうか（ruff の E / F / W / I / UP / B / ANN）、ESLint の recommended が見る書き方
-- テストが通るかどうか（pytest、npm test）、ESLint、ビルド（CI）
+- 整形、import の順、未使用の import と変数、`== True` / `== None` の比較、行の長さ、型注釈があるかどうか（ruff の E / F / W / I / UP / B / ANN）、oxlint が見る書き方（`frontend/.oxlintrc.json` の規則と、既定で有効な correctness の規則）
+- テストが通るかどうか（pytest、npm test）、oxlint、ビルド（CI）
 - 禁止の依存 5つ（kokoro、phonemizer、phonemizer-fork、espeakng-loader、num2words）が依存の木にあるか（CI と pre-commit）
 - 手元だけの文書がコミットされているか（CI と pre-commit）、ロックファイルのずれ（CI と pre-commit）、行末の空白（pre-commit）
 - コミット文の形、ブランチ名、途中のコミットで足したファイル（スキルの手順 2）
@@ -48,7 +48,7 @@
 - 頼まれていない改善: 既存のコードの書き換え、名前の変更、リファクタ。`AGENTS.md`、`ruff.toml`、`.github/workflows/ci.yml`、`docs/decisions/` の変更（「作るもの」にない場合）。
 - Issue が「〜の変更」と書いたファイルで、整形（折り返し、引用符、カンマ）以外の変更（名前、引数、処理の順序、式の書き換え）が混ざっている。
 
-**指摘しないもの**: 「作るもの」を作るのに欠かせない付随のファイル（依存を変えたときのロックファイル、その Issue で作るパッケージの `__init__.py`、`conftest.py`、`backend/tests/__init__.py`、テストの fixture、Issue が指定した道具が動くのに欠かせない設定のファイル（`tsconfig.json`、`vite.config.ts`、`eslint.config.js` など））。Issue が「〜の変更」と書いたファイルでの整形だけの変更。
+**指摘しないもの**: 「作るもの」を作るのに欠かせない付随のファイル（依存を変えたときのロックファイル、その Issue で作るパッケージの `__init__.py`、`conftest.py`、`backend/tests/__init__.py`、テストの fixture、Issue が指定した道具が動くのに欠かせない設定のファイル（`tsconfig.json`、`vite.config.ts`、`.oxlintrc.json` など））。Issue が「〜の変更」と書いたファイルでの整形だけの変更。
 
 **種類**: `out-of-scope`
 
@@ -93,12 +93,12 @@
 
 **見るところ**: 次のどれかを足していないか。理由がコメントに書いてあっても挙げる。severity は `must`。
 
-- `# noqa`、`# ruff: noqa`、`# type: ignore`、`# pyright: ignore`、`# fmt: off` / `# fmt: skip`、`eslint-disable`、`@ts-ignore`、`@ts-expect-error`
+- `# noqa`、`# ruff: noqa`、`# type: ignore`、`# pyright: ignore`、`# fmt: off` / `# fmt: skip`、`oxlint-disable`、`eslint-disable`（oxlint はどちらも読む）、`@ts-ignore`、`@ts-expect-error`
 - `as unknown as T`、理由のない非 null 断言 `!`、`typing.cast` で型の検査をすり抜ける
 - `pytest.mark.skip` / `skipif` / `xfail`、`pytest.skip(...)`、`pytest.importorskip`、`it.skip`、`test.skip`、`describe.skip`、`xit`、`it.todo`、`test.fails`、`.only`
 - 既存のテストの削除、期待値の書き換え、assert を緩める変更（等しい → 含む、具体的な値 → 型だけ）
-- `ruff.toml` の `ignore` や `per-file-ignores` の追加、ESLint の規則を `off` / `warn` に下げる設定や `ignores` の追加
-- `package.json` の `lint` / `test` の中身を弱める（`|| true`、`--passWithNoTests`、対象の絞り込み）。pytest の設定の `addopts` での `-k` / `--deselect`、`testpaths` の絞り込み
+- `ruff.toml` の `ignore` や `per-file-ignores` の追加、`.oxlintrc.json` の規則を `off` / `allow` に下げる設定、`plugins` や `categories` を減らす変更、`ignorePatterns` や `overrides` での除外の追加
+- `package.json` の `lint` / `test` の中身を弱める（`|| true`、`--passWithNoTests`、`oxlint` の `--deny-warnings` を外す、対象の絞り込み）。pytest の設定の `addopts` での `-k` / `--deselect`、`testpaths` の絞り込み
 - `.github/workflows/ci.yml` の変更: job `ci-ok` の名前の変更、`continue-on-error`、手順の削除、`EHON_FAKE_MODELS` / `HF_HUB_OFFLINE` の削除
 - `.githooks/`、`.claude/hooks/`、`.claude/settings.json`（フックの登録、`permissions`）、`.claude/skills/pre-push-review/` の検査や観点を外す、緩める変更
 - `.gitignore` から、手元だけの文書、`data/`、モデルや音声の行を消す変更
@@ -139,14 +139,14 @@
 - `import` している外部のパッケージが依存として宣言されているか。間接の依存にたまたま入っているものを直接使っていないか。
 - 置き場所が Issue の指定どおりか。例: 重いモデル用の依存（torch、diffusers、transformers、`misaki[ja]`）が、Issue の指定（追加グループ `models` など）と違う場所にある。
 - Issue が求めていない道具の追加（mypy、pyright、lefthook、pre-commit、ライセンスを調べる道具など）。
-- uv と npm 以外の道具のファイル（`requirements.txt`、`poetry.lock`、`Pipfile`、`yarn.lock`、`pnpm-lock.yaml`）の追加。`.python-version`、`.nvmrc`、`requires-python`、`engines` を Python 3.12 / Node 22 以外にする変更。
+- uv と npm 以外の道具のファイル（`requirements.txt`、`poetry.lock`、`Pipfile`、`yarn.lock`、`pnpm-lock.yaml`）の追加。`.python-version`、`.nvmrc`、`requires-python`、`engines` を Python 3.12 / Node 26 以外にする変更。
 - Issue にない外の道具を、実行時に `pip install` / `npx` / `uvx` / `curl | sh` で取りにいく書き方。
 
 **指摘しないもの**: Issue が書いているコマンドを起動する処理（`uv run python -m ehon serve`、`python -m unidic download`、uv での環境作りなど）。依存のライセンスそのものの判断（差分にライセンスは出ない）。Issue に名前があり、ライセンスが Issue からも docs/licenses.md の判定からも分からないときは `unverified` に書く。
 
 **種類**: `dependency`（名前のない依存、道具の追加）、`undeclared-import`（宣言のない import）、`placement`（置き場所）、`toolchain`（uv / npm 以外の道具、版の変更）
 
-**根拠**: AGENTS.md「決まり」の「依存の追加は Issue に書かれたものだけ。ライセンスは MIT / Apache 2.0 / BSD のみ」「Python 3.12 + uv」「Node 22 + npm」。docs/licenses.md「条件」。
+**根拠**: AGENTS.md「決まり」の「依存の追加は Issue に書かれたものだけ。ライセンスは MIT / Apache 2.0 / BSD のみ」「Python 3.12 + uv」「Node 26 + npm」。docs/licenses.md「条件」。
 
 ## P08 取り込んだコード、フォント、音声の部品
 
@@ -324,7 +324,7 @@
 - ループのほうがはっきりする場合（1回のループで複数の結果を作る、途中で副作用のある処理を順に行う、`await` を順番に行う必要がある）。読みにくくなる複雑な畳み込み。numpy の配列や torch の Tensor への `len(...) == 0`。`try` の中の `return await`。
 - Protocol、抽象クラス、ダミーの実装が、共通の形に合わせるために受けて使わない引数や固定の戻り値。フレームワークが呼ぶ関数（FastAPI のルート、`Depends`、pytest の fixture、React や Electron のイベントの処理、`main`）。後の Issue が使う、export した関数。
 - Issue の「固定する仕様」が書き方を決めているもの。直すのに「作るもの」にないファイルの追加や、差分で触っていない行の書き換えが要るもの（P02 に当たる）。
-- 冒頭の一覧にあるもの（ruff と ESLint が見るもの）。取り込んだコード、`scripts/spike/` の下。
+- 冒頭の一覧にあるもの（ruff と oxlint が見るもの）。取り込んだコード、`scripts/spike/` の下。
 
 **種類**: `verbose-loop`（ループと配列、辞書、オブジェクトの詰め直し）、`verbose-expr`（真偽値、条件、包み直し、標準ライブラリやライブラリの機能の書き直し）、`redundant-state`（React の写した state）、`duplicate`（書き写し）、`dead-code`（呼ばれない、届かない、何もしない）
 
