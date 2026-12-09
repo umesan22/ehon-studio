@@ -1,6 +1,8 @@
 # Shared by backend/ and scripts/.
 line-length = 100
 target-version = "py312"
+# First-party packages for import sorting (backend/ehon).
+src = ["backend"]
 
 [lint]
 # ANN enforces type annotations on every function's arguments and return value (AGENTS.md).
