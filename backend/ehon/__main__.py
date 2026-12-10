@@ -4,6 +4,7 @@ python -m ehon serve --port 8765
 python -m ehon story "<theme>" --age 3-5
 python -m ehon image "<prompt>" --style watercolor --out page.png
 python -m ehon tts "<reading>" --engine kokoro --out page.wav
+python -m ehon generate "<theme>" --age 3-5 --style watercolor --narration on
 """
 
 import argparse
@@ -17,7 +18,11 @@ import uvicorn
 from ehon.api.app import create_app
 from ehon.config import Settings
 from ehon.models.base import ImageEngine, StoryEngine, TTSEngine
+from ehon.models.factory import get_engines
+from ehon.pipeline.page import StageError, generate_page
+from ehon.pipeline.progress import ProgressEvent
 from ehon.schemas import AgeRange, ArtStyle, Book
+from ehon.storage.books import BookStore
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -42,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
     tts.add_argument("reading", help="Kana reading with a space before each word")
     tts.add_argument("--engine", choices=TTS_ENGINES, default="kokoro")
     tts.add_argument("--out", type=Path, required=True, help="wav file to write")
+    generate = subparsers.add_parser("generate", help="Make a book and its first page")
+    generate.add_argument("request_text", help="The book to make, such as キツネの絵本")
+    generate.add_argument("--age", choices=get_args(AgeRange), default="3-5")
+    generate.add_argument("--style", choices=get_args(ArtStyle), default="watercolor")
+    generate.add_argument("--narration", choices=("on", "off"), default="on")
     return parser
 
 
@@ -113,6 +123,34 @@ def run_story(theme: str, age_range: AgeRange) -> None:
     sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
 
 
+def format_event(event: ProgressEvent) -> str:
+    """One line such as 絵を描いています 56%."""
+    return f"{event.label} {event.overall_percent}%"
+
+
+def run_generate(request_text: str, age_range: AgeRange, style: ArtStyle, narration: bool) -> None:
+    """Make a book and its first page, printing each progress line and then the folder."""
+    settings = Settings()
+    store = BookStore(settings.data_dir)
+    book = store.create(request_text, age_range, style, narration)
+    last_line = ""
+
+    def on_event(event: ProgressEvent) -> None:
+        nonlocal last_line
+        line = format_event(event)
+        if line != last_line:
+            sys.stdout.write(f"{line}\n")
+            sys.stdout.flush()
+            last_line = line
+
+    try:
+        generate_page(book.id, 1, store=store, engines=get_engines(settings), on_event=on_event)
+    except StageError as error:
+        sys.stderr.write(f"{error}\n")
+        raise SystemExit(1) from error
+    sys.stdout.write(f"{store.book_dir(book.id)}\n")
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "serve":
@@ -123,6 +161,8 @@ def main(argv: list[str] | None = None) -> None:
         run_image(args.prompt, args.style, args.out, args.seed, args.reference)
     elif args.command == "tts":
         run_tts(args.reading, args.engine, args.out)
+    elif args.command == "generate":
+        run_generate(args.request_text, args.age, args.style, args.narration == "on")
 
 
 if __name__ == "__main__":
