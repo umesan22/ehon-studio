@@ -22,6 +22,8 @@ dev = [
 models = [
     "torch>=2.15",
     "transformers>=5.26",
+    "diffusers>=0.43",
+    "accelerate",
 ]
 
 # Malware-filtering PyPI mirror, used by CI, Dependabot and every clone.
