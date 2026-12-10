@@ -1,5 +1,6 @@
 import sys
 import types
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -75,6 +76,10 @@ class FakeBackend:
 
     events: list[str] = field(default_factory=list)
     device: str = "mps"
+    # Raised by open_image when set.
+    open_error: Exception | None = None
+    # Called before each load of the image pipeline when set.
+    before_load_image: Callable[[], None] | None = None
 
     def __post_init__(self) -> None:
         self.text = FakeTextPipeline(self.events)
@@ -85,6 +90,8 @@ class FakeBackend:
         return self.text
 
     def load_image_pipeline(self) -> FakeImagePipeline:
+        if self.before_load_image is not None:
+            self.before_load_image()
         self.events.append("load_image")
         return self.image
 
@@ -95,6 +102,8 @@ class FakeBackend:
         return ("generator", seed)
 
     def open_image(self, path: Path) -> tuple[str, Path]:
+        if self.open_error is not None:
+            raise self.open_error
         return ("reference", path)
 
 
@@ -159,10 +168,7 @@ def test_passes_reference_image(tmp_path: Path) -> None:
 def test_opens_reference_before_loading_any_model(tmp_path: Path) -> None:
     engine, backend, _ = make_engine()
 
-    def open_image(path: Path) -> None:
-        raise FileNotFoundError(path)
-
-    backend.open_image = open_image  # type: ignore[method-assign]
+    backend.open_error = FileNotFoundError(tmp_path / "missing.png")
 
     with pytest.raises(FileNotFoundError):
         engine.generate(
@@ -196,13 +202,7 @@ def test_never_holds_text_encoder_and_transformer_together(
 ) -> None:
     engine, backend, manager = make_engine(keep_loaded)
     held: list[list[str]] = []
-    original_load_image = backend.load_image_pipeline
-
-    def load_image() -> FakeImagePipeline:
-        held.append(manager.loaded)
-        return original_load_image()
-
-    backend.load_image_pipeline = load_image  # type: ignore[method-assign]
+    backend.before_load_image = lambda: held.append(manager.loaded)
 
     engine.generate("a fox", "watercolor", None, tmp_path / "1.png", 0, None)
     engine.generate("a fox", "watercolor", None, tmp_path / "2.png", 1, None)

@@ -56,7 +56,7 @@ def build_prompt(style: ArtStyle, prompt: str, styles: dict[str, str]) -> str:
 
 
 class FluxBackend(Protocol):
-    """The parts that need torch, diffusers or Pillow. Tests replace them."""
+    """The parts that need torch or diffusers. Tests replace them."""
 
     @property
     def device(self) -> str: ...
@@ -136,10 +136,10 @@ class DiffusersBackend:
         return torch.Generator(device="cpu").manual_seed(seed)
 
     def open_image(self, path: Path) -> Any:
-        from PIL import Image
+        from diffusers.utils import load_image
 
-        with Image.open(path) as image:
-            return image.convert("RGB")
+        # An RGB image with the EXIF rotation applied.
+        return load_image(str(path))
 
 
 class FluxImageEngine:

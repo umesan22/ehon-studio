@@ -24,6 +24,7 @@ models = [
     "transformers>=5.26",
     "diffusers>=0.43",
     "accelerate",
+    "huggingface_hub",
 ]
 
 # Malware-filtering PyPI mirror, used by CI, Dependabot and every clone.

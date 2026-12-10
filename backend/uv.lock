@@ -226,6 +226,7 @@ dev = [
 models = [
     { name = "accelerate" },
     { name = "diffusers" },
+    { name = "huggingface-hub" },
     { name = "torch" },
     { name = "transformers" },
 ]
@@ -249,6 +250,7 @@ dev = [
 models = [
     { name = "accelerate" },
     { name = "diffusers", specifier = ">=0.43" },
+    { name = "huggingface-hub" },
     { name = "torch", specifier = ">=2.15" },
     { name = "transformers", specifier = ">=5.26" },
 ]
