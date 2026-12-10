@@ -5,8 +5,20 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from ehon.reading.analyzer import CONTENT_POS, PREFIX_POS, SYMBOL_POS, Token, analyze
-from ehon.reading.dictionary import DEFAULT_DICTIONARY_PATH, UserDictionary
+from ehon.reading.ambiguous import (
+    AmbiguityResolver,
+    DefaultResolver,
+    load_ambiguous_words,
+    resolve_ambiguous,
+)
+from ehon.reading.analyzer import (
+    CONTENT_POS,
+    PREFIX_POS,
+    SYMBOL_POS,
+    Token,
+    analyze,
+)
+from ehon.reading.dictionary import DEFAULT_DICTIONARY_PATH, Segment, UserDictionary
 from ehon.reading.normalize import normalize
 from ehon.reading.numbers import convert_numbers
 from ehon.schemas import Ruby
@@ -57,12 +69,46 @@ def build_ruby(tokens: list[Token]) -> list[Ruby]:
     ]
 
 
-def generate_reading(text: str, dictionaries: list[Path] | None = None) -> ReadingResult:
-    """Make the reading text and furigana for text.
+def number_token_indexes(segments: list[Segment], tokens: list[Token]) -> frozenset[int]:
+    """Indexes of the tokens made from number segments.
+
+    A segment with a reading becomes exactly one token, so start positions match.
+    """
+    starts: set[int] = set()
+    position = 0
+    for segment in segments:
+        if segment.source == "number":
+            starts.add(position)
+        position += len(segment.surface)
+    indexes: set[int] = set()
+    position = 0
+    for i, token in enumerate(tokens):
+        if position in starts:
+            indexes.add(i)
+        position += len(token.surface)
+    return frozenset(indexes)
+
+
+def generate_reading(
+    text: str,
+    dictionaries: list[Path] | None = None,
+    resolver: AmbiguityResolver | None = None,
+) -> ReadingResult:
+    """Make the reading text, furigana, and warnings for text.
 
     dictionaries are read after the app's default dictionary, so they override it.
+    resolver picks readings of ambiguous words; DefaultResolver when None.
     """
     dictionary = UserDictionary.load([DEFAULT_DICTIONARY_PATH, *(dictionaries or [])])
     segments = convert_numbers(dictionary.apply(normalize(text)))
     tokens = analyze(segments)
-    return ReadingResult(reading=build_reading(tokens), ruby=build_ruby(tokens))
+    # A word registered in a dictionary already has the reading the user chose.
+    words = {
+        word: candidates
+        for word, candidates in load_ambiguous_words().items()
+        if word not in dictionary.entries
+    }
+    tokens, warnings = resolve_ambiguous(
+        tokens, resolver or DefaultResolver(), words, number_token_indexes(segments, tokens)
+    )
+    return ReadingResult(reading=build_reading(tokens), ruby=build_ruby(tokens), warnings=warnings)
