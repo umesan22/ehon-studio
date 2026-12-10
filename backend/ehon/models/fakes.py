@@ -1,0 +1,101 @@
+"""Dummy engines used with EHON_FAKE_MODELS=1. They need no GPU and no model files."""
+
+import struct
+import wave
+import zlib
+from pathlib import Path
+
+from ehon.models.base import BookPlan, PageDraft, ProgressFn
+from ehon.schemas import AgeRange, ArtStyle, Book
+
+FAKE_PAGE_TEXT = "コンは もりで どんぐりを みつけました。"
+FAKE_IMAGE_SIZE = (1024, 768)
+FAKE_IMAGE_COLOR = (240, 228, 200)
+FAKE_IMAGE_STEPS = 4
+FAKE_AUDIO_SAMPLE_RATE = 24000
+FAKE_AUDIO_SECONDS = 1
+
+
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    body = kind + data
+    return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+
+def write_solid_png(out: Path, size: tuple[int, int], color: tuple[int, int, int]) -> Path:
+    """Write an RGB PNG filled with one color, using only the standard library."""
+    width, height = size
+    row = b"\x00" + bytes(color) * width
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    png = (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", header)
+        + _png_chunk(b"IDAT", zlib.compress(row * height))
+        + _png_chunk(b"IEND", b"")
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(png)
+    return out
+
+
+def write_silent_wav(out: Path, seconds: int, sample_rate: int) -> Path:
+    """Write a mono 16-bit wav of silence."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(out), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(sample_rate)
+        wav.writeframes(b"\x00\x00" * sample_rate * seconds)
+    return out
+
+
+class FakeStoryEngine:
+    """Returns a fixed plan and a fixed page text."""
+
+    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
+        return BookPlan(
+            title="コンと どんぐり",
+            character_sheet="a small orange fox named Kon with a green scarf",
+            synopsis="コンは もりで どんぐりを みつけた。",
+            reference_prompt="a small orange fox with a green scarf, standing, full body",
+        )
+
+    def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
+        if on_progress is not None:
+            on_progress(1, 1)
+        return PageDraft(
+            text=FAKE_PAGE_TEXT,
+            image_prompt="a small orange fox finds an acorn in the forest",
+        )
+
+
+class FakeImageEngine:
+    """Writes a 1024x768 PNG of one color and reports four steps."""
+
+    def generate(
+        self,
+        prompt: str,
+        style: ArtStyle,
+        reference: Path | None,
+        out: Path,
+        seed: int,
+        on_step: ProgressFn | None,
+    ) -> Path:
+        if on_step is not None:
+            for step in range(1, FAKE_IMAGE_STEPS + 1):
+                on_step(step, FAKE_IMAGE_STEPS)
+        return write_solid_png(out, FAKE_IMAGE_SIZE, FAKE_IMAGE_COLOR)
+
+
+class FakeTTSEngine:
+    """Writes one second of silence."""
+
+    name = "fake"
+
+    def is_available(self) -> bool:
+        return True
+
+    def synthesize(self, reading: str, out: Path, on_progress: ProgressFn | None) -> Path:
+        write_silent_wav(out, FAKE_AUDIO_SECONDS, FAKE_AUDIO_SAMPLE_RATE)
+        if on_progress is not None:
+            on_progress(1, 1)
+        return out

@@ -1,0 +1,62 @@
+"""Common shapes of the story, image and speech engines."""
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Protocol
+
+from pydantic import BaseModel
+
+from ehon.schemas import AgeRange, ArtStyle, Book
+
+ProgressFn = Callable[[int, int], None]
+"""Progress callback: (finished count, total count)."""
+
+
+class BookPlan(BaseModel):
+    """The plan of a whole book made before writing pages."""
+
+    title: str
+    character_sheet: str
+    synopsis: str
+    reference_prompt: str
+
+
+class PageDraft(BaseModel):
+    """The text and the illustration prompt of one page."""
+
+    text: str
+    image_prompt: str
+
+
+class StoryEngine(Protocol):
+    """Writes the plan and the pages of a book."""
+
+    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan: ...
+
+    def write_page(
+        self, book: Book, page_index: int, on_progress: ProgressFn | None
+    ) -> PageDraft: ...
+
+
+class ImageEngine(Protocol):
+    """Draws one illustration."""
+
+    def generate(
+        self,
+        prompt: str,
+        style: ArtStyle,
+        reference: Path | None,
+        out: Path,
+        seed: int,
+        on_step: ProgressFn | None,
+    ) -> Path: ...
+
+
+class TTSEngine(Protocol):
+    """Reads a kana reading aloud into a wav file."""
+
+    name: str
+
+    def is_available(self) -> bool: ...
+
+    def synthesize(self, reading: str, out: Path, on_progress: ProgressFn | None) -> Path: ...
