@@ -10,6 +10,8 @@ dependencies = [
     "pydantic-settings",
     "sudachipy>=0.7.0",
     "sudachidict-core>=20261015",
+    "pillow>=13.0.0",
+    "budoux>=0.10.5",
 ]
 
 [dependency-groups]
