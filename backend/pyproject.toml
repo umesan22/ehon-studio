@@ -18,6 +18,11 @@ dev = [
     "httpx2",
     "ruff==0.17.6",
 ]
+# Real models. Not installed by default; tests run without them (EHON_FAKE_MODELS=1).
+models = [
+    "torch>=2.15",
+    "transformers>=5.26",
+]
 
 # Malware-filtering PyPI mirror, used by CI, Dependabot and every clone.
 [[tool.uv.index]]
