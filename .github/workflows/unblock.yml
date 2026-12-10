@@ -54,6 +54,7 @@ jobs:
             exit 0
           fi
 
+          failed=0
           for number in $candidates; do
             deps="$(gh api --paginate "repos/$REPO/issues/$number/dependencies/blocked_by" \
               --jq '.[] | "\(.number) \(.state)"')"
@@ -70,12 +71,17 @@ jobs:
             if [ "$DRY_RUN" = "true" ]; then
               echo "#$number: would remove \"$label\" (blocked by $all, all closed)."
             else
-              # A parallel run may have removed the label already (404). Keep going
-              # so the remaining candidates are still checked.
-              if gh api -X DELETE "repos/$REPO/issues/$number/labels/$label" --silent; then
+              # A parallel run may have removed the label already (404): skip it.
+              # Any other failure is reported and fails the job, but only after
+              # the remaining candidates have been checked.
+              if err="$(gh api -X DELETE "repos/$REPO/issues/$number/labels/$label" --silent 2>&1)"; then
                 echo "#$number: removed \"$label\" (blocked by $all, all closed)."
+              elif printf '%s' "$err" | grep -q "HTTP 404"; then
+                echo "#$number: \"$label\" was already removed by another run. Skipping."
               else
-                echo "#$number: could not remove \"$label\" (already removed by another run?). Skipping."
+                echo "::error::#$number: failed to remove \"$label\": $err"
+                failed=1
               fi
             fi
           done
+          exit "$failed"
