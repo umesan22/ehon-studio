@@ -11,6 +11,12 @@ from ehon.models import manager as manager_module
 from ehon.models.manager import ModelManager
 
 
+@pytest.fixture(autouse=True)
+def _clear_keep_models_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the tests independent of EHON_KEEP_MODELS_LOADED in the shell."""
+    monkeypatch.delenv("EHON_KEEP_MODELS_LOADED", raising=False)
+
+
 class DummyModel:
     def __init__(self, name: str) -> None:
         self.name = name
@@ -104,6 +110,35 @@ def test_keep_loaded_does_not_release() -> None:
     assert not loader.models["a"].closed
 
 
+@pytest.mark.parametrize(("value", "expected"), [("1", True), ("true", True), ("0", False)])
+def test_keep_loaded_reads_environment(
+    monkeypatch: pytest.MonkeyPatch, value: str, expected: bool
+) -> None:
+    monkeypatch.setenv("EHON_KEEP_MODELS_LOADED", value)
+
+    assert ModelManager().keep_loaded is expected
+
+
+def test_keep_loaded_environment_does_not_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EHON_KEEP_MODELS_LOADED", "true")
+    manager = ModelManager()
+    loader = Loader()
+
+    with manager.use("a", lambda: loader("a")):
+        pass
+    with manager.use("b", lambda: loader("b")):
+        pass
+
+    assert manager.loaded == ["a", "b"]
+    assert not loader.models["a"].closed
+
+
+def test_keep_loaded_argument_overrides_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("EHON_KEEP_MODELS_LOADED", "true")
+
+    assert ModelManager(keep_loaded=False).keep_loaded is False
+
+
 def test_release_all() -> None:
     manager = ModelManager(keep_loaded=True)
     loader = Loader()
@@ -160,14 +195,13 @@ def test_works_without_torch(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_empties_gpu_cache_when_torch_is_imported(monkeypatch: pytest.MonkeyPatch) -> None:
     emptied: list[str] = []
-    torch = types.ModuleType("torch")
-    torch.cuda = types.SimpleNamespace(  # type: ignore[attr-defined]
-        is_available=lambda: True, empty_cache=lambda: emptied.append("cuda")
+    torch = types.SimpleNamespace(
+        cuda=types.SimpleNamespace(
+            is_available=lambda: True, empty_cache=lambda: emptied.append("cuda")
+        ),
+        backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: True)),
+        mps=types.SimpleNamespace(empty_cache=lambda: emptied.append("mps")),
     )
-    torch.backends = types.SimpleNamespace(  # type: ignore[attr-defined]
-        mps=types.SimpleNamespace(is_available=lambda: True)
-    )
-    torch.mps = types.SimpleNamespace(empty_cache=lambda: emptied.append("mps"))  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "torch", torch)
 
     manager_module._empty_gpu_cache()

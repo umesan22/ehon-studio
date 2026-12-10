@@ -6,7 +6,9 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, cast
+from typing import Any
+
+from ehon.config import Settings
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +40,13 @@ class ModelManager:
     A ``use`` of the same model from inside its own loader also raises
     ``RuntimeError`` instead of loading it twice.
     Unless ``keep_loaded`` is true, loading a model releases any other model
-    held by the manager.
+    held by the manager. When ``keep_loaded`` is not given, it comes from
+    EHON_KEEP_MODELS_LOADED.
     """
 
-    def __init__(self, keep_loaded: bool = False) -> None:
+    def __init__(self, keep_loaded: bool | None = None) -> None:
+        if keep_loaded is None:
+            keep_loaded = Settings().keep_models_loaded
         self.keep_loaded = keep_loaded
         # Reentrant so a nested use in the same thread fails or reuses
         # the model instead of waiting for itself forever.
@@ -81,7 +86,7 @@ class ModelManager:
                         self._models[name] = loader()
                     finally:
                         self._loading = None
-                yield cast(T, self._models[name])
+                yield self._models[name]
             finally:
                 if outermost:
                     self._active = None
