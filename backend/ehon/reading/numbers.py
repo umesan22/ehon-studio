@@ -111,6 +111,12 @@ COUNTERS: dict[str, _Counter] = {
     "時": _Counter("じ", exact={0: "れいじ"}, digits={4: "よじ", 7: "しちじ", 9: "くじ"}),
     "月": _Counter("がつ", digits={4: "しがつ", 7: "しちがつ", 9: "くがつ"}),
     "年": _Counter("ねん", digits={4: "よねん"}),
+    "年生": _Counter("ねんせい", digits={4: "よねんせい"}),
+    "年間": _Counter("ねんかん", digits={4: "よねんかん"}),
+    "時間": _Counter("じかん", digits={4: "よじかん", 9: "くじかん"}),
+    "人組": _Counter(
+        "にんぐみ", exact={1: "ひとりぐみ", 2: "ふたりぐみ"}, digits={4: "よにんぐみ"}
+    ),
     "歳": _Counter(
         "さい",
         exact={20: "はたち"},
@@ -213,12 +219,33 @@ def parse_kanji_number(text: str) -> int | None:
     return total + group + (digit or 0)
 
 
-_COUNTER_CHARS = "".join(COUNTERS)
+# A long counter is not used when a verb starts at its last character; the
+# number then takes the one character counter, as in 2000年 生まれ.
+_VERB_AFTER: dict[str, str] = {
+    # 生まれる, 生きる, 生える. Not 生まで, 生か, 生けど, 生みたい.
+    "年生": "まれ|き[るたてなまろよず]|きられ|え[るたてなまろよず]",
+    # 組む. Not 組も, 組まで, or 組みたい (like a trio).
+    "人組": "ん[だで]|む|ま[なせれず]|み[まな]|め[るばなたて]|もう",
+    # 間違える. Not 違う, which can also be 3年間 違う.
+    "年間": "違え",
+    "時間": "違え",
+}
+
+
+def _counter_pattern(counter: str) -> str:
+    pattern = re.escape(counter)
+    if counter in _VERB_AFTER:
+        pattern += f"(?!{_VERB_AFTER[counter]})"
+    return pattern
+
+
+# Longer counters first, so 1年生 is not cut into 1年 and 生.
+_COUNTER_PATTERN = "|".join(_counter_pattern(c) for c in sorted(COUNTERS, key=len, reverse=True))
 # A plain run of digits, or digits with thousands separators such as 1,000.
 _ARABIC = re.compile(
-    rf"([0-9]{{1,3}}(?:,[0-9]{{3}})+(?![0-9])|[0-9]+)([万千百]?)([{_COUNTER_CHARS}]?)"
+    rf"([0-9]{{1,3}}(?:,[0-9]{{3}})+(?![0-9])|[0-9]+)([万千百]?)((?:{_COUNTER_PATTERN})?)"
 )
-_KANJI = re.compile(rf"([〇一二三四五六七八九十百千万]+)([{_COUNTER_CHARS}])")
+_KANJI = re.compile(rf"([〇一二三四五六七八九十百千万]+)({_COUNTER_PATTERN})")
 _MULTIPLIERS = {"": 1, "百": 100, "千": 1000, "万": 10_000}
 # Kanji numerals here are words, not counts; later steps read them.
 _KANJI_WORDS = (

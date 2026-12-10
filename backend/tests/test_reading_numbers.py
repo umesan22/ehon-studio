@@ -113,7 +113,85 @@ def test_read_with_counter(n: int, counter: str, kana: str) -> None:
 
 
 def test_all_counters_in_spec() -> None:
-    assert set(COUNTERS) == set("杯本匹個冊回分枚台人日時月年歳円番階羽頭つ")
+    single = set("杯本匹個冊回分枚台人日時月年歳円番階羽頭つ")
+    assert set(COUNTERS) == single | {"年生", "時間", "年間", "人組"}
+
+
+@pytest.mark.parametrize(
+    ("n", "counter", "kana"),
+    [
+        (1, "年生", "いちねんせい"),
+        (3, "時間", "さんじかん"),
+        (4, "時間", "よじかん"),
+        (2, "年間", "にねんかん"),
+        (3, "人組", "さんにんぐみ"),
+        (2, "人組", "ふたりぐみ"),
+        (9, "時間", "くじかん"),
+        (19, "時間", "じゅうくじかん"),
+        (7, "時間", "ななじかん"),
+    ],
+)
+def test_read_with_long_counter(n: int, counter: str, kana: str) -> None:
+    assert read_with_counter(n, counter) == kana
+
+
+@pytest.mark.parametrize(
+    ("text", "segments"),
+    [
+        ("1年生", [Segment("1年生", "いちねんせい", "number")]),
+        ("三年生", [Segment("三年生", "さんねんせい", "number")]),
+        ("3時間目", [Segment("3時間", "さんじかん", "number"), Segment("目")]),
+        ("3人組", [Segment("3人組", "さんにんぐみ", "number")]),
+        ("3時", [Segment("3時", "さんじ", "number")]),
+        ("1年", [Segment("1年", "いちねん", "number")]),
+        ("3人", [Segment("3人", "さんにん", "number")]),
+    ],
+)
+def test_longest_counter_wins(text: str, segments: list[Segment]) -> None:
+    assert convert_numbers([Segment(text)]) == segments
+
+
+@pytest.mark.parametrize(
+    ("text", "number"),
+    [
+        ("2000年生まれ", Segment("2000年", "にせんねん", "number")),
+        ("100年生きたねこ", Segment("100年", "ひゃくねん", "number")),
+        ("100年生きられる", Segment("100年", "ひゃくねん", "number")),
+        ("千年生きた木", Segment("千年", "せんねん", "number")),
+        ("3年生えなかった", Segment("3年", "さんねん", "number")),
+        ("3人組んだ", Segment("3人", "さんにん", "number")),
+        ("3人組んで踊る", Segment("3人", "さんにん", "number")),
+        ("三人組んだ", Segment("三人", "さんにん", "number")),
+        ("1年間違えた", Segment("1年", "いちねん", "number")),
+        ("一時間違えた", Segment("一時", "いちじ", "number")),
+    ],
+)
+def test_verb_after_long_counter(text: str, number: Segment) -> None:
+    segments = convert_numbers([Segment(text)])
+    assert segments == [number, Segment(text.removeprefix(number.surface))]
+
+
+@pytest.mark.parametrize(
+    ("text", "counter"),
+    [
+        ("1年生まで", "1年生"),
+        ("1年生も", "1年生"),
+        ("1年生か", "1年生"),
+        ("1年生みたい", "1年生"),
+        ("1年生みんな", "1年生"),
+        ("1年生けど", "1年生"),
+        ("3人組も", "3人組"),
+        ("3人組に", "3人組"),
+        ("3人組まで", "3人組"),
+        ("3人組みたいだね", "3人組"),
+        ("3年間違う場所にいた", "3年間"),
+        ("2時間違う", "2時間"),
+        ("3年間に", "3年間"),
+        ("3時間に", "3時間"),
+    ],
+)
+def test_particle_after_long_counter(text: str, counter: str) -> None:
+    assert convert_numbers([Segment(text)])[0].surface == counter
 
 
 @pytest.mark.parametrize(
