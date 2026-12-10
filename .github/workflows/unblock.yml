@@ -1,0 +1,81 @@
+name: Unblock
+
+# Remove the "blocked" label once every issue it is blocked by is closed.
+# - issues.closed: check only the issues the closed issue was blocking.
+# - workflow_dispatch: check every open issue labeled "blocked" (cleanup).
+
+on:
+  issues:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list the issues to unblock; do not remove the label"
+        type: boolean
+        default: false
+
+permissions:
+  issues: write
+
+# One group per closed issue: a shared group keeps only one pending run, so
+# closing three issues at once would silently drop the check for one of them.
+concurrency:
+  group: unblock-${{ github.event.issue.number || 'dispatch' }}
+  cancel-in-progress: false
+
+jobs:
+  unblock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Remove "blocked" from issues whose dependencies are all closed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          CLOSED_ISSUE: ${{ github.event.issue.number }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          label="blocked"
+
+          if [ "$EVENT" = "issues" ]; then
+            echo "Issue #$CLOSED_ISSUE was closed. Checking the issues it was blocking."
+            candidates="$(gh api --paginate "repos/$REPO/issues/$CLOSED_ISSUE/dependencies/blocking" \
+              --jq '.[] | select(.state == "open") | select(any(.labels[]; .name == "blocked")) | .number')"
+          else
+            echo "Checking every open issue labeled \"$label\" (dry_run=$DRY_RUN)."
+            candidates="$(gh api --paginate "repos/$REPO/issues?state=open&labels=$label&per_page=100" \
+              --jq '.[] | select(has("pull_request") | not) | .number')"
+          fi
+
+          if [ -z "$candidates" ]; then
+            echo "No candidate issues."
+            exit 0
+          fi
+
+          for number in $candidates; do
+            deps="$(gh api --paginate "repos/$REPO/issues/$number/dependencies/blocked_by" \
+              --jq '.[] | "\(.number) \(.state)"')"
+            if [ -z "$deps" ]; then
+              echo "#$number: no blocked_by issues registered. Keeping \"$label\"."
+              continue
+            fi
+            all="$(printf '%s\n' "$deps" | awk '{printf "%s#%s", (NR > 1 ? ", " : ""), $1}')"
+            open="$(printf '%s\n' "$deps" | awk '$2 != "closed" {printf "%s#%s", (n++ ? ", " : ""), $1}')"
+            if [ -n "$open" ]; then
+              echo "#$number: still blocked by $open. Keeping \"$label\"."
+              continue
+            fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "#$number: would remove \"$label\" (blocked by $all, all closed)."
+            else
+              # A parallel run may have removed the label already (404). Keep going
+              # so the remaining candidates are still checked.
+              if gh api -X DELETE "repos/$REPO/issues/$number/labels/$label" --silent; then
+                echo "#$number: removed \"$label\" (blocked by $all, all closed)."
+              else
+                echo "#$number: could not remove \"$label\" (already removed by another run?). Skipping."
+              fi
+            fi
+          done
