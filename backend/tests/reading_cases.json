@@ -29,7 +29,13 @@
     {"text": "1冊", "reading": "いっさつ"},
     {"text": "4月", "reading": "しがつ"},
     {"text": "3階", "reading": "さんがい"},
-    {"text": "300円", "reading": "さんびゃくえん"}
+    {"text": "300円", "reading": "さんびゃくえん"},
+    {"text": "1年生", "reading": "いちねんせい"},
+    {"text": "3時間", "reading": "さんじかん"},
+    {"text": "4時間", "reading": "よじかん"},
+    {"text": "2年間", "reading": "にねんかん"},
+    {"text": "3人組", "reading": "さんにんぐみ"},
+    {"text": "2人組", "reading": "ふたりぐみ"}
   ],
   "ambiguous": [
     {"text": "今日はいい天気。", "reading": "きょうは いい てんき。"},

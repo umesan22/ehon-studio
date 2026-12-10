@@ -56,6 +56,52 @@ def test_words_next_to_segments_keep_context(kenji_dict: Path, text: str, readin
     assert generate_reading(text, [kenji_dict]).reading == reading
 
 
+@pytest.mark.parametrize(
+    ("text", "reading"),
+    [
+        ("1年生", "いちねんせい"),
+        ("1年生まで", "いちねんせいまで"),
+        ("1年生かな", "いちねんせいかな"),
+        ("1年生になった", "いちねんせいに なった"),
+        ("3時間目", "さんじかんめ"),
+        ("3人組", "さんにんぐみ"),
+        ("3人組になる", "さんにんぐみに なる"),
+        ("2人組", "ふたりぐみ"),
+        ("2年間", "にねんかん"),
+        ("4時間", "よじかん"),
+        ("9時間", "くじかん"),
+        # A verb after the number keeps the one character counter.
+        ("2000年生まれ", "にせんねん うまれ"),
+        ("100年生きたねこ", "ひゃくねん いきた ねこ"),
+        ("千年生きた木", "せんねん いきた き"),
+        ("3年生えなかった", "さんねん はえなかった"),
+        ("3人組んだ", "さんにん くんだ"),
+        ("1年間違えた", "いちねん まちがえた"),
+        # 違う after 年間 or 時間 keeps the long counter.
+        ("3年間違う場所にいた", "さんねんかん ちがう ばしょに いた"),
+        ("2時間違う", "にじかん ちがう"),
+        # Single character counters read as before.
+        ("3時", "さんじ"),
+        ("1年", "いちねん"),
+        ("3人", "さんにん"),
+    ],
+)
+def test_long_counters_after_number(text: str, reading: str) -> None:
+    assert generate_reading(text).reading == reading
+
+
+@pytest.mark.parametrize(
+    ("text", "reading"),
+    [
+        # The analyzer reads 人組 and 一時間 as one word across the number's end.
+        ("3人組んで踊る", "さんにん くんで おどる"),
+        ("一時間違えた", "いちじ まちがえた"),
+    ],
+)
+def test_word_across_number_end_is_read_again(text: str, reading: str) -> None:
+    assert generate_reading(text).reading == reading
+
+
 def test_later_dictionary_wins(tmp_path: Path, kenji_dict: Path) -> None:
     other = write_dictionary(tmp_path / "other.json", [{"surface": "健二", "kana": "けんちゃん"}])
     result = generate_reading("健二が来た。", [kenji_dict, other])

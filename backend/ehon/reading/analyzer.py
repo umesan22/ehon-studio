@@ -86,8 +86,13 @@ def _tokens_between(
     """Tokens for text[start:end] taken from morphemes of the whole text.
 
     A morpheme that crosses start or end is replaced by a fresh analysis of the part
-    inside the range.
+    inside the range. A morpheme that crosses start, like 人組 in 3人|組んで, would leave
+    the words after it split for the wrong context, so the whole range is analyzed
+    again instead.
     """
+    if any(m.begin() < start < m.end() for m in morphemes):
+        morphemes = list(_tokenizer().tokenize(text[start:end]))
+        text, end, start = text[start:end], end - start, 0
     tokens: list[Token] = []
     for morpheme in morphemes:
         begin, finish = morpheme.begin(), morpheme.end()
