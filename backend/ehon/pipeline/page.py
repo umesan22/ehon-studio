@@ -1,0 +1,231 @@
+"""Make one page in the order story, reading, image, textlayer, tts.
+
+The page is saved after every stage, so a stage can be made again without the
+stages before it. A failed stage is tried once more; when it fails again, the
+page is saved with status "failed" and the name of the stage.
+"""
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
+
+from ehon.config import Settings
+from ehon.models.factory import Engines, get_engines
+from ehon.pipeline.progress import STAGES, EventFn, ProgressTracker, Stage
+from ehon.reading.pipeline import generate_reading
+from ehon.schemas import Book, Page
+from ehon.storage.books import BookStore
+from ehon.textlayer.render import render_text_layer
+
+logger = logging.getLogger(__name__)
+
+RegenerateTarget = Literal["image", "text", "audio", "all"]
+
+# One try and one retry.
+MAX_ATTEMPTS = 2
+REGENERATE_STAGES: dict[RegenerateTarget, tuple[Stage, ...]] = {
+    "image": ("image", "textlayer"),
+    "text": ("textlayer",),
+    "audio": ("tts",),
+    "all": STAGES,
+}
+# Stages whose engine loads a model, shown as "loading" until it reports progress.
+_MODEL_STAGES: frozenset[Stage] = frozenset({"story", "image", "tts"})
+
+
+class StageError(RuntimeError):
+    """A stage failed twice. ``stage`` is its name."""
+
+    def __init__(self, stage: Stage, cause: BaseException) -> None:
+        super().__init__(f"{stage} stage failed: {cause}")
+        self.stage = stage
+
+
+def page_seed(book_id: str, index: int) -> int:
+    """Seed of a page's picture, different from the reference picture's int(book_id, 16)."""
+    return int(book_id, 16) + index + 1
+
+
+@dataclass
+class _Run:
+    store: BookStore
+    engines: Engines
+    book: Book
+    page: Page
+    tracker: ProgressTracker
+
+    def save(self) -> None:
+        self.store.save_page(self.book.id, self.page)
+
+    def run_stage(self, stage: Stage) -> None:
+        """Run ``stage``, once more when it fails, and save the page."""
+        step = _STAGE_FUNCTIONS[stage]
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            self.tracker.start(stage)
+            if stage in _MODEL_STAGES:
+                self.tracker.loading(stage)
+            try:
+                step(self, lambda done, total: self.tracker.update(stage, done, total))
+            except Exception as error:
+                if attempt < MAX_ATTEMPTS:
+                    logger.warning("%s stage failed, trying once more: %s", stage, error)
+                    continue
+                logger.exception("%s stage failed twice", stage)
+                self.page.status = "failed"
+                self.page.failed_stage = stage
+                self.save()
+                self.tracker.failed(stage, str(error))
+                raise StageError(stage, error) from error
+            self.tracker.finish(stage)
+            self.save()
+            return
+
+    def run(self, stages: tuple[Stage, ...]) -> Page:
+        self.page.status = "running"
+        self.page.failed_stage = None
+        self.save()
+        for stage in stages:
+            self.run_stage(stage)
+        self.page.status = "done"
+        self.save()
+        self.tracker.done()
+        return self.page
+
+
+Progress = Callable[[int, int], None]
+
+
+def _story(run: _Run, on_progress: Progress) -> None:
+    draft = run.engines.story.write_page(run.book, run.page.index, on_progress)
+    run.page.text = draft.text
+    run.page.image_prompt = draft.image_prompt
+
+
+def _reading(run: _Run, on_progress: Progress) -> None:
+    result = generate_reading(run.page.text)
+    run.page.reading = result.reading
+    run.page.ruby = result.ruby
+    run.page.warnings = result.warnings
+
+
+def _image(run: _Run, on_progress: Progress) -> None:
+    book, page = run.book, run.page
+    out = run.store.page_path(book.id, page.index, "image")
+    reference = None
+    if book.reference_image is not None:
+        reference = run.store.book_dir(book.id) / book.reference_image
+    run.engines.image.generate(
+        page.image_prompt,
+        book.art_style,
+        reference,
+        out,
+        page_seed(book.id, page.index),
+        on_progress,
+    )
+    page.image = out.name
+
+
+def _textlayer(run: _Run, on_progress: Progress) -> None:
+    book, page = run.book, run.page
+    if page.image is None:
+        raise ValueError(f"page {page.index} has no picture to put text on")
+    out = run.store.page_path(book.id, page.index, "image_with_text")
+    render_text_layer(run.store.book_dir(book.id) / page.image, page.text, page.ruby, out)
+    page.image_with_text = out.name
+
+
+def _tts(run: _Run, on_progress: Progress) -> None:
+    book, page = run.book, run.page
+    out = run.store.page_path(book.id, page.index, "audio")
+    run.engines.tts.synthesize(page.reading, out, on_progress)
+    page.audio = out.name
+    page.tts_engine = run.engines.tts.name
+    # A page without narration gets it once its audio is made ("audio" regeneration).
+    page.narration = True
+
+
+_STAGE_FUNCTIONS: dict[Stage, Callable[[_Run, Progress], None]] = {
+    "story": _story,
+    "reading": _reading,
+    "image": _image,
+    "textlayer": _textlayer,
+    "tts": _tts,
+}
+
+
+def _stages_for(stages: tuple[Stage, ...], narration: bool) -> tuple[Stage, ...]:
+    """Leave out tts when the page is not read aloud."""
+    return stages if narration else tuple(s for s in stages if s != "tts")
+
+
+def _defaults(store: BookStore | None, engines: Engines | None) -> tuple[BookStore, Engines]:
+    settings = Settings()
+    return (
+        store if store is not None else BookStore(settings.data_dir),
+        engines if engines is not None else get_engines(settings),
+    )
+
+
+def _load_book(store: BookStore, book_id: str) -> Book:
+    book = store.get(book_id)
+    if book is None:
+        raise KeyError(f"book {book_id!r} does not exist")
+    return book
+
+
+def generate_page(
+    book_id: str,
+    index: int,
+    *,
+    narration: bool | None = None,
+    store: BookStore | None = None,
+    engines: Engines | None = None,
+    on_event: EventFn | None = None,
+) -> Page:
+    """Make page ``index`` of a saved book from its story to its audio.
+
+    ``narration`` comes from the book when None. Without narration the tts stage
+    is skipped, the speech engine is not used and ``audio`` is None.
+    Raises StageError when a stage fails twice.
+    """
+    store, engines = _defaults(store, engines)
+    book = _load_book(store, book_id)
+    if narration is None:
+        narration = book.narration
+    page = Page(index=index, narration=narration)
+    stages = _stages_for(STAGES, narration)
+    run = _Run(store, engines, book, page, ProgressTracker(stages, on_event))
+    return run.run(stages)
+
+
+def regenerate_page(
+    book_id: str,
+    index: int,
+    target: RegenerateTarget,
+    *,
+    store: BookStore | None = None,
+    engines: Engines | None = None,
+    on_event: EventFn | None = None,
+) -> Page:
+    """Make part of a saved page again.
+
+    ``image`` makes the picture and the text layer, ``text`` only the text
+    layer, ``audio`` only the audio and ``all`` every stage. Files of the other
+    stages are left as they are. Raises StageError when a stage fails twice.
+
+    ``audio`` also adds audio to a page without narration: when the audio is
+    made, the page's ``narration`` becomes true; when it fails, it stays false.
+    ``all`` on a page without narration skips the audio. The book's
+    ``narration`` is not changed.
+    """
+    store, engines = _defaults(store, engines)
+    book = _load_book(store, book_id)
+    page = next((p for p in book.pages if p.index == index), None)
+    if page is None:
+        raise KeyError(f"book {book_id!r} has no page {index}")
+    stages = REGENERATE_STAGES[target]
+    if target != "audio":
+        stages = _stages_for(stages, page.narration)
+    run = _Run(store, engines, book, page, ProgressTracker(stages, on_event))
+    return run.run(stages)

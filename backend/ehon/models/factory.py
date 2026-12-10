@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from ehon.config import Settings
 from ehon.models.base import ImageEngine, StoryEngine, TTSEngine
 from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
+from ehon.models.manager import ModelManager
 
 
 @dataclass(frozen=True)
@@ -17,8 +18,20 @@ class Engines:
 
 
 def get_engines(settings: Settings) -> Engines:
-    """Return the dummy engines when EHON_FAKE_MODELS is true."""
+    """Return the dummy engines when EHON_FAKE_MODELS is true, else the real ones.
+
+    The real engines share one ModelManager, so loading one model releases the
+    others. Making them loads no model: each model is loaded on first use.
+    """
     if settings.fake_models:
         return Engines(story=FakeStoryEngine(), image=FakeImageEngine(), tts=FakeTTSEngine())
-    # Real engines arrive with Task09 (story), Task10 (image) and Task12 (speech).
-    raise NotImplementedError("real engines are not implemented yet; set EHON_FAKE_MODELS=1")
+    from ehon.models.image_flux import FluxImageEngine
+    from ehon.models.story_local import LocalStoryEngine
+    from ehon.models.tts_kokoro import KokoroTTSEngine
+
+    manager = ModelManager(keep_loaded=settings.keep_models_loaded)
+    return Engines(
+        story=LocalStoryEngine(manager),
+        image=FluxImageEngine(manager),
+        tts=KokoroTTSEngine(manager),
+    )

@@ -94,6 +94,16 @@ def test_get_engines_reads_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(engines.tts, FakeTTSEngine)
 
 
-def test_get_engines_without_fakes_is_not_ready() -> None:
-    with pytest.raises(NotImplementedError):
-        get_engines(Settings(fake_models=False))
+def test_get_engines_without_fakes_returns_real_engines_sharing_one_manager() -> None:
+    from ehon.models.image_flux import FluxImageEngine
+    from ehon.models.story_local import LocalStoryEngine
+    from ehon.models.tts_kokoro import KokoroTTSEngine
+
+    engines = get_engines(Settings(fake_models=False, keep_models_loaded=False))
+
+    assert isinstance(engines.story, LocalStoryEngine)
+    assert isinstance(engines.image, FluxImageEngine)
+    assert isinstance(engines.tts, KokoroTTSEngine)
+    managers = {id(engine._manager) for engine in (engines.story, engines.image, engines.tts)}
+    assert len(managers) == 1
+    assert engines.image._manager.keep_loaded is False

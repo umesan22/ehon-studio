@@ -32,6 +32,8 @@ class Page(BaseModel):
     audio: str | None = None
     tts_engine: str | None = None
     status: PageStatus = "pending"
+    # The pipeline stage that failed, such as "image", when status is "failed".
+    failed_stage: str | None = None
 
 
 def _now() -> datetime:

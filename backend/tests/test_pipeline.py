@@ -1,0 +1,438 @@
+from pathlib import Path
+
+import pytest
+
+from ehon.__main__ import main
+from ehon.models.base import ProgressFn
+from ehon.models.factory import Engines
+from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
+from ehon.pipeline.page import StageError, generate_page, page_seed, regenerate_page
+from ehon.pipeline.progress import ProgressEvent, ProgressTracker, stage_shares
+from ehon.schemas import ArtStyle
+from ehon.storage.books import BookStore
+
+
+class FlakyImageEngine(FakeImageEngine):
+    """Fails the first ``failures`` calls after reporting two of the four steps."""
+
+    def __init__(self, failures: int) -> None:
+        self.failures = failures
+        self.calls = 0
+        self.seeds: list[int] = []
+
+    def generate(
+        self,
+        prompt: str,
+        style: ArtStyle,
+        reference: Path | None,
+        out: Path,
+        seed: int,
+        on_step: ProgressFn | None,
+    ) -> Path:
+        self.calls += 1
+        self.seeds.append(seed)
+        if self.calls <= self.failures:
+            if on_step is not None:
+                on_step(1, 4)
+                on_step(2, 4)
+            raise RuntimeError("out of memory")
+        return super().generate(prompt, style, reference, out, seed, on_step)
+
+
+class CountingTTSEngine(FakeTTSEngine):
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def synthesize(self, reading: str, out: Path, on_progress: ProgressFn | None) -> Path:
+        self.calls += 1
+        return super().synthesize(reading, out, on_progress)
+
+
+class UnusableTTSEngine(FakeTTSEngine):
+    def is_available(self) -> bool:
+        raise AssertionError("the speech engine must not be used")
+
+    def synthesize(self, reading: str, out: Path, on_progress: ProgressFn | None) -> Path:
+        raise AssertionError("the speech engine must not be used")
+
+
+def make_engines(image: FakeImageEngine | None = None, tts: FakeTTSEngine | None = None) -> Engines:
+    return Engines(
+        story=FakeStoryEngine(),
+        image=image if image is not None else FakeImageEngine(),
+        tts=tts if tts is not None else FakeTTSEngine(),
+    )
+
+
+def assert_never_decreases(events: list[ProgressEvent]) -> None:
+    overall = [event.overall_percent for event in events]
+    assert overall == sorted(overall), overall
+
+
+def test_generate_page_writes_every_file(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    events: list[ProgressEvent] = []
+
+    page = generate_page(book.id, 1, store=store, engines=make_engines(), on_event=events.append)
+
+    folder = store.book_dir(book.id)
+    for name in ("book.json", "page_001.json", "page_001.png", "page_001_text.png", "page_001.wav"):
+        assert (folder / name).is_file(), name
+    assert page.status == "done"
+    assert page.failed_stage is None
+    assert page.text
+    assert page.reading
+    assert page.image == "page_001.png"
+    assert page.image_with_text == "page_001_text.png"
+    assert page.audio == "page_001.wav"
+    assert page.tts_engine == "fake"
+    saved = store.get(book.id)
+    assert saved is not None
+    assert saved.pages == [page]
+
+    stages = [event.stage for event in events if event.stage not in ("loading", "done")]
+    assert list(dict.fromkeys(stages)) == ["story", "reading", "image", "textlayer", "tts"]
+    assert events[-1].stage == "done"
+    assert events[-1].overall_percent == 100
+    assert_never_decreases(events)
+
+
+def test_generate_page_without_narration_skips_tts(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん", narration=False)
+    events: list[ProgressEvent] = []
+
+    page = generate_page(
+        book.id,
+        1,
+        store=store,
+        engines=make_engines(tts=UnusableTTSEngine()),
+        on_event=events.append,
+    )
+
+    assert page.audio is None
+    assert page.tts_engine is None
+    assert not store.page_path(book.id, 1, "audio").exists()
+    assert store.page_path(book.id, 1, "image_with_text").is_file()
+    assert "tts" not in {event.stage for event in events}
+    assert max(event.overall_percent for event in events) == 100
+    # The overall percent reaches 100 when textlayer, the last stage, is finished.
+    textlayer_done = [e for e in events if e.stage == "textlayer" and e.stage_percent == 100]
+    assert textlayer_done[-1].overall_percent == 100
+    assert_never_decreases(events)
+
+
+def test_narration_argument_overrides_the_book(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん", narration=True)
+
+    page = generate_page(
+        book.id, 1, narration=False, store=store, engines=make_engines(tts=UnusableTTSEngine())
+    )
+
+    assert page.narration is False
+    assert page.audio is None
+
+
+def test_stage_shares_sum_to_100_and_keep_the_ratio() -> None:
+    every = stage_shares(["story", "reading", "image", "textlayer", "tts"])
+    assert every == {"story": 10, "reading": 5, "image": 55, "textlayer": 5, "tts": 25}
+
+    without_tts = stage_shares(["story", "reading", "image", "textlayer"])
+    assert sum(without_tts.values()) == 100
+    assert without_tts["image"] / without_tts["story"] == 55 / 10
+    assert without_tts["reading"] == without_tts["textlayer"]
+
+
+def test_tracker_matches_the_example_in_the_issue() -> None:
+    events: list[ProgressEvent] = []
+    tracker = ProgressTracker(["story", "reading", "image", "textlayer", "tts"], events.append)
+
+    tracker.finish("story")
+    tracker.finish("reading")
+    tracker.update("image", 3, 4)
+
+    assert events[-1].model_dump() == {
+        "stage": "image",
+        "label": "絵を描いています",
+        "stage_percent": 75,
+        "overall_percent": 56,
+        "message": "",
+    }
+
+
+def test_loading_keeps_the_percent() -> None:
+    events: list[ProgressEvent] = []
+    tracker = ProgressTracker(["story", "reading", "image"], events.append)
+    tracker.finish("story")
+    tracker.finish("reading")
+
+    tracker.loading("image")
+
+    assert events[-1].stage == "loading"
+    assert events[-1].label == "絵のモデルを準備しています"
+    assert events[-1].overall_percent == events[-2].overall_percent
+
+
+def test_image_model_loading_is_reported_before_the_steps(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    events: list[ProgressEvent] = []
+
+    generate_page(book.id, 1, store=store, engines=make_engines(), on_event=events.append)
+
+    labels = [event.label for event in events]
+    loading = labels.index("絵のモデルを準備しています")
+    first_step = next(
+        i for i, e in enumerate(events) if e.stage == "image" and e.stage_percent == 25
+    )
+    assert loading < first_step
+
+
+def test_overall_percent_never_decreases_across_a_retry(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    events: list[ProgressEvent] = []
+
+    generate_page(
+        book.id,
+        1,
+        store=store,
+        engines=make_engines(image=FlakyImageEngine(failures=1)),
+        on_event=events.append,
+    )
+
+    image = [event for event in events if event.stage == "image"]
+    # The retry starts the image stage again from 0 percent...
+    assert [e.stage_percent for e in image] == [0, 25, 50, 0, 25, 50, 75, 100]
+    # ...but the overall percent does not go back.
+    assert_never_decreases(events)
+    assert events[-1].overall_percent == 100
+
+
+def test_image_stage_succeeds_after_one_failure(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    image = FlakyImageEngine(failures=1)
+
+    page = generate_page(book.id, 1, store=store, engines=make_engines(image=image))
+
+    assert image.calls == 2
+    assert page.status == "done"
+    assert store.page_path(book.id, 1, "image").is_file()
+
+
+def test_image_stage_fails_after_two_failures(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    image = FlakyImageEngine(failures=2)
+    tts = CountingTTSEngine()
+    events: list[ProgressEvent] = []
+
+    with pytest.raises(StageError) as raised:
+        generate_page(
+            book.id,
+            1,
+            store=store,
+            engines=make_engines(image=image, tts=tts),
+            on_event=events.append,
+        )
+
+    assert raised.value.stage == "image"
+    assert image.calls == 2
+    assert tts.calls == 0
+    saved = store.get(book.id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert page.status == "failed"
+    assert page.failed_stage == "image"
+    # The stages before the failed one are kept.
+    assert page.text
+    assert page.reading
+    assert events[-1].stage == "failed"
+    assert "image" in events[-1].message
+    assert_never_decreases(events)
+
+
+def test_page_seed_differs_from_the_reference_seed() -> None:
+    assert page_seed("0000000a", 1) == 12
+    assert page_seed("0000000a", 1) != int("0000000a", 16)
+
+
+def make_page(tmp_path: Path) -> tuple[BookStore, str]:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    generate_page(book.id, 1, store=store, engines=make_engines())
+    return store, book.id
+
+
+def snapshot(store: BookStore, book_id: str) -> dict[str, tuple[int, bytes]]:
+    paths = {kind: store.page_path(book_id, 1, kind) for kind in ("image", "image_with_text")}
+    return {kind: (p.stat().st_mtime_ns, p.read_bytes()) for kind, p in paths.items()}
+
+
+def test_regenerate_audio_leaves_the_images(tmp_path: Path) -> None:
+    store, book_id = make_page(tmp_path)
+    before = snapshot(store, book_id)
+    audio = store.page_path(book_id, 1, "audio")
+    audio.unlink()
+    image = FlakyImageEngine(failures=0)
+    tts = CountingTTSEngine()
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id,
+        1,
+        "audio",
+        store=store,
+        engines=make_engines(image=image, tts=tts),
+        on_event=events.append,
+    )
+
+    assert snapshot(store, book_id) == before
+    assert image.calls == 0
+    assert tts.calls == 1
+    assert audio.is_file()
+    assert page.status == "done"
+    assert {e.stage for e in events} == {"tts", "loading", "done"}
+    assert events[-1].overall_percent == 100
+
+
+def test_regenerate_image_makes_the_picture_and_the_text_layer(tmp_path: Path) -> None:
+    store, book_id = make_page(tmp_path)
+    store.page_path(book_id, 1, "image").unlink()
+    store.page_path(book_id, 1, "image_with_text").unlink()
+    image = FlakyImageEngine(failures=0)
+    tts = CountingTTSEngine()
+
+    regenerate_page(book_id, 1, "image", store=store, engines=make_engines(image=image, tts=tts))
+
+    assert image.calls == 1
+    assert image.seeds == [page_seed(book_id, 1)]
+    assert tts.calls == 0
+    assert store.page_path(book_id, 1, "image").is_file()
+    assert store.page_path(book_id, 1, "image_with_text").is_file()
+
+
+def test_regenerate_text_makes_only_the_text_layer(tmp_path: Path) -> None:
+    store, book_id = make_page(tmp_path)
+    picture = store.page_path(book_id, 1, "image")
+    before = (picture.stat().st_mtime_ns, picture.read_bytes())
+    store.page_path(book_id, 1, "image_with_text").unlink()
+    image = FlakyImageEngine(failures=0)
+    tts = CountingTTSEngine()
+
+    regenerate_page(book_id, 1, "text", store=store, engines=make_engines(image=image, tts=tts))
+
+    assert (picture.stat().st_mtime_ns, picture.read_bytes()) == before
+    assert image.calls == 0
+    assert tts.calls == 0
+    assert store.page_path(book_id, 1, "image_with_text").is_file()
+
+
+def test_regenerate_audio_adds_audio_to_a_page_without_narration(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん", narration=False)
+    generate_page(book.id, 1, store=store, engines=make_engines(tts=UnusableTTSEngine()))
+    before = snapshot(store, book.id)
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book.id, 1, "audio", store=store, engines=make_engines(), on_event=events.append
+    )
+
+    assert store.page_path(book.id, 1, "audio").is_file()
+    assert page.audio == "page_001.wav"
+    assert page.tts_engine == "fake"
+    assert page.narration is True
+    assert snapshot(store, book.id) == before
+    assert events[-1].stage == "done"
+    assert events[-1].overall_percent == 100
+    saved = store.get(book.id)
+    assert saved is not None
+    assert saved.narration is False
+    assert saved.pages[0].narration is True
+
+
+def test_failed_audio_keeps_a_page_without_narration(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん", narration=False)
+    generate_page(book.id, 1, store=store, engines=make_engines(tts=UnusableTTSEngine()))
+
+    with pytest.raises(StageError):
+        regenerate_page(
+            book.id, 1, "audio", store=store, engines=make_engines(tts=UnusableTTSEngine())
+        )
+
+    saved = store.get(book.id)
+    assert saved is not None
+    assert saved.pages[0].narration is False
+    assert saved.pages[0].audio is None
+    assert saved.pages[0].failed_stage == "tts"
+
+
+def test_regenerate_all_of_a_page_without_narration_skips_tts(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん", narration=False)
+    generate_page(book.id, 1, store=store, engines=make_engines(tts=UnusableTTSEngine()))
+
+    page = regenerate_page(
+        book.id, 1, "all", store=store, engines=make_engines(tts=UnusableTTSEngine())
+    )
+
+    assert page.audio is None
+    assert page.narration is False
+    assert not store.page_path(book.id, 1, "audio").exists()
+
+
+def test_regenerate_unknown_page(tmp_path: Path) -> None:
+    store, book_id = make_page(tmp_path)
+
+    with pytest.raises(KeyError):
+        regenerate_page(book_id, 2, "all", store=store, engines=make_engines())
+
+
+def run_cli(
+    args: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> tuple[list[str], Path]:
+    monkeypatch.setenv("EHON_FAKE_MODELS", "1")
+    monkeypatch.setenv("EHON_DATA_DIR", str(tmp_path))
+    main(["generate", "キツネの えほん", *args])
+    lines = capsys.readouterr().out.splitlines()
+    return lines[:-1], Path(lines[-1])
+
+
+def test_generate_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    progress, folder = run_cli(
+        ["--age", "3-5", "--style", "watercolor", "--narration", "on"],
+        tmp_path,
+        monkeypatch,
+        capsys,
+    )
+
+    assert folder.parent == tmp_path / "books"
+    for name in ("book.json", "page_001.json", "page_001.png", "page_001_text.png", "page_001.wav"):
+        assert (folder / name).is_file(), name
+    assert "絵を描いています 56%" in progress
+    assert progress[-1] == "できあがりました 100%"
+
+
+def test_generate_command_without_narration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    progress, folder = run_cli(["--narration", "off"], tmp_path, monkeypatch, capsys)
+
+    assert not (folder / "page_001.wav").exists()
+    store = BookStore(tmp_path)
+    book = store.get(folder.name)
+    assert book is not None
+    assert book.narration is False
+    assert book.pages[0].audio is None
+    assert progress[-1] == "できあがりました 100%"
+    assert not any(line.startswith("読み上げを録音しています") for line in progress)
