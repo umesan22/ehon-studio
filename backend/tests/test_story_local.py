@@ -92,6 +92,19 @@ def test_write_page_with_valid_json() -> None:
     assert [done for done, _ in progress] == sorted(done for done, _ in progress)
 
 
+def test_write_page_progress_does_not_go_back_on_retry() -> None:
+    engine, llm = make_engine(["x" * 25, page_json("コンは はしりました。")])
+    progress: list[tuple[int, int]] = []
+
+    engine.write_page(make_book(), 1, lambda done, total: progress.append((done, total)))
+
+    assert len(llm.calls) == 2
+    done_values = [done for done, _ in progress]
+    assert done_values[:3] == [10, 20, 25]
+    assert done_values[3] == 35
+    assert done_values == sorted(done_values)
+
+
 def test_write_page_retries_once_after_invalid_json() -> None:
     engine, llm = make_engine(
         [

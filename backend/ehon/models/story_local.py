@@ -252,22 +252,19 @@ class LocalStoryEngine:
         """Write the text and the image prompt of one page.
 
         Progress is (characters generated, expected characters of the output).
-        It starts again from zero when the LLM is asked again.
+        The count goes on across a retry, so the progress never goes back.
         """
         total = AGE_RULES[book.age_range].max_chars + PAGE_EXTRA_OUTPUT_CHARS
+        done = 0
+
+        def on_token(piece: str) -> None:
+            nonlocal done
+            done += len(piece)
+            if on_progress is not None:
+                on_progress(min(done, total), total)
 
         def make_on_token() -> Callable[[str], None] | None:
-            if on_progress is None:
-                return None
-            done = 0
-            report = on_progress
-
-            def on_token(piece: str) -> None:
-                nonlocal done
-                done += len(piece)
-                report(min(done, total), total)
-
-            return on_token
+            return on_token if on_progress is not None else None
 
         draft = self._ask(
             prompts.page_system_prompt(book.age_range),
