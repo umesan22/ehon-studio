@@ -1,0 +1,281 @@
+"""Story engine that runs a local LLM with transformers inside the app's Python.
+
+transformers and torch are in the optional ``models`` group, so they are imported
+only inside the functions that load and run the model.
+"""
+
+from collections.abc import Callable
+from typing import Annotated, Any, Protocol
+
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
+
+from ehon.models import prompts
+from ehon.models.age_rules import AGE_RULES, count_chars
+from ehon.models.base import BookPlan, PageDraft, ProgressFn
+from ehon.models.manager import ModelManager
+from ehon.schemas import AgeRange, Book
+
+MODEL_ID = "Qwen/Qwen3-4B-Instruct-2507"
+MODEL_NAME = "story"
+SAMPLING: dict[str, Any] = {"do_sample": True, "temperature": 0.7, "top_p": 0.9}
+
+PAGE_MAX_NEW_TOKENS = 512
+PLAN_MAX_NEW_TOKENS = 1024
+# One request and at most one retry.
+MAX_ATTEMPTS = 2
+# Characters of the output besides the page text (JSON keys and the image prompt).
+# Used only to report progress.
+PAGE_EXTRA_OUTPUT_CHARS = 400
+
+
+class GenerateText(Protocol):
+    """Generates text from a system instruction and a user message.
+
+    ``on_token`` gets each piece of the output as it is generated.
+    """
+
+    def __call__(
+        self,
+        prompt: str,
+        max_new_tokens: int,
+        on_token: Callable[[str], None] | None,
+        system: str,
+    ) -> str: ...
+
+
+class StoryError(RuntimeError):
+    """The LLM did not return a usable output, even after asking again."""
+
+
+class _InvalidOutput(ValueError):
+    """An output that cannot be used. The message is shown to the LLM on retry."""
+
+
+# A string that is not empty after leading and trailing whitespace is removed.
+_Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class _PageOutput(BaseModel):
+    text: _Text
+    image_prompt: _Text
+
+
+class _PlanOutput(BaseModel):
+    title: _Text
+    name: _Text
+    appearance: _Text
+    marks: list[_Text] = Field(min_length=prompts.PLAN_MARKS, max_length=prompts.PLAN_MARKS)
+    synopsis: list[_Text] = Field(min_length=prompts.PLAN_PAGES, max_length=prompts.PLAN_PAGES)
+
+
+def extract_json(output: str) -> str:
+    """The JSON object in ``output``, without code fences or text around it."""
+    start = output.find("{")
+    end = output.rfind("}")
+    if start < 0 or end < start:
+        return output.strip()
+    return output[start : end + 1]
+
+
+def _validate[M: BaseModel](model: type[M], output: str) -> M:
+    try:
+        return model.model_validate_json(extract_json(output))
+    except ValidationError as error:
+        fields = ", ".join(sorted({str(e["loc"][0]) for e in error.errors() if e["loc"]}))
+        detail = f"（{fields}）" if fields else ""
+        raise _InvalidOutput(f"JSON の形が正しくない{detail}") from error
+
+
+def finish_image_prompt(image_prompt: str) -> str:
+    """The image prompt ending with IMAGE_PROMPT_SUFFIX exactly once.
+
+    A suffix already at the end is replaced even when its case differs.
+    """
+    suffix = prompts.IMAGE_PROMPT_SUFFIX
+    body = image_prompt.strip().rstrip(" ,.")
+    if body.lower().endswith(suffix.lower()):
+        body = body[: -len(suffix)].rstrip(" ,.")
+    if not body:
+        return suffix
+    return f"{body}, {suffix}"
+
+
+def _parse_page(output: str, age_range: AgeRange) -> PageDraft:
+    page = _validate(_PageOutput, output)
+    text = page.text
+    limit = AGE_RULES[age_range].max_chars
+    chars = count_chars(text)
+    if chars > limit:
+        raise _InvalidOutput(f"本文が{chars}文字あり、上限の{limit}文字を超えている")
+    return PageDraft(text=text, image_prompt=finish_image_prompt(page.image_prompt))
+
+
+def _parse_plan(output: str) -> BookPlan:
+    plan = _validate(_PlanOutput, output)
+    look = f"{plan.appearance}, with {', '.join(plan.marks)}"
+    return BookPlan(
+        title=plan.title,
+        character_sheet=f"{plan.name}: {look}",
+        synopsis="\n".join(f"{i}. {line}" for i, line in enumerate(plan.synopsis, 1)),
+        reference_prompt=(
+            f"{look}, full body, standing, front view, plain white background, no text, no letters"
+        ),
+    )
+
+
+class _LoadedModel:
+    """A tokenizer and a causal LM on one device."""
+
+    def __init__(self, tokenizer: Any, model: Any, device: str) -> None:
+        self.tokenizer = tokenizer
+        self.model = model
+        self.device = device
+
+    def generate(
+        self,
+        system: str,
+        prompt: str,
+        max_new_tokens: int,
+        on_token: Callable[[str], None] | None,
+    ) -> str:
+        import torch
+        from transformers import TextStreamer
+
+        class _TokenStreamer(TextStreamer):
+            def on_finalized_text(self, text: str, stream_end: bool = False) -> None:
+                if text and on_token is not None:
+                    on_token(text)
+
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt},
+        ]
+        rendered = self.tokenizer.apply_chat_template(
+            messages, add_generation_prompt=True, tokenize=False
+        )
+        inputs = self.tokenizer(rendered, return_tensors="pt", add_special_tokens=False)
+        inputs = {key: value.to(self.device) for key, value in inputs.items()}
+        streamer = None
+        if on_token is not None:
+            streamer = _TokenStreamer(self.tokenizer, skip_prompt=True, skip_special_tokens=True)
+        with torch.no_grad():
+            generated = self.model.generate(
+                **inputs,
+                max_new_tokens=max_new_tokens,
+                pad_token_id=self.tokenizer.pad_token_id or self.tokenizer.eos_token_id,
+                streamer=streamer,
+                **SAMPLING,
+            )
+        new_tokens = generated[0, inputs["input_ids"].shape[1] :]
+        return str(self.tokenizer.decode(new_tokens, skip_special_tokens=True))
+
+    def close(self) -> None:
+        self.model = None
+        self.tokenizer = None
+
+
+def load_story_model() -> _LoadedModel:
+    """Load MODEL_ID in bfloat16 on the GPU (MPS or CUDA) when there is one."""
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    if torch.backends.mps.is_available():
+        device = "mps"
+    elif torch.cuda.is_available():
+        device = "cuda"
+    else:
+        device = "cpu"
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
+    model = AutoModelForCausalLM.from_pretrained(MODEL_ID, dtype=torch.bfloat16)
+    model = model.to(device).eval()
+    return _LoadedModel(tokenizer, model, device)
+
+
+class LocalStoryEngine:
+    """StoryEngine that runs Qwen3 4B Instruct 2507 locally.
+
+    Pass ``generate_text`` to replace the model, for example in tests.
+    """
+
+    def __init__(
+        self,
+        manager: ModelManager | None = None,
+        generate_text: GenerateText | None = None,
+    ) -> None:
+        self._manager = manager if manager is not None else ModelManager()
+        self._generate: GenerateText = (
+            generate_text if generate_text is not None else self.generate_text
+        )
+
+    def generate_text(
+        self,
+        prompt: str,
+        max_new_tokens: int,
+        on_token: Callable[[str], None] | None,
+        system: str,
+    ) -> str:
+        """Run the local model on one system instruction and one user message."""
+        with self._manager.use(MODEL_NAME, load_story_model) as loaded:
+            return loaded.generate(system, prompt, max_new_tokens, on_token)
+
+    def _ask[T](
+        self,
+        system: str,
+        prompt: str,
+        max_new_tokens: int,
+        parse: Callable[[str], T],
+        make_on_token: Callable[[], Callable[[str], None] | None],
+    ) -> T:
+        """Generate and parse; ask once more when the output cannot be used."""
+        user = prompt
+        reason = ""
+        for _ in range(MAX_ATTEMPTS):
+            output = self._generate(user, max_new_tokens, make_on_token(), system)
+            try:
+                return parse(output)
+            except _InvalidOutput as error:
+                reason = str(error)
+                user = prompts.retry_user_prompt(prompt, output, reason)
+        raise StoryError(f"文章生成の出力を使えませんでした: {reason}")
+
+    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
+        """Decide the title, the main character and a five-page synopsis."""
+        return self._ask(
+            prompts.plan_system_prompt(age_range),
+            prompts.plan_user_prompt(request_text, age_range),
+            PLAN_MAX_NEW_TOKENS,
+            _parse_plan,
+            lambda: None,
+        )
+
+    def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
+        """Write the text and the image prompt of one page.
+
+        Progress is (characters generated, expected characters of the output).
+        It starts again from zero when the LLM is asked again.
+        """
+        total = AGE_RULES[book.age_range].max_chars + PAGE_EXTRA_OUTPUT_CHARS
+
+        def make_on_token() -> Callable[[str], None] | None:
+            if on_progress is None:
+                return None
+            done = 0
+            report = on_progress
+
+            def on_token(piece: str) -> None:
+                nonlocal done
+                done += len(piece)
+                report(min(done, total), total)
+
+            return on_token
+
+        draft = self._ask(
+            prompts.page_system_prompt(book.age_range),
+            prompts.page_user_prompt(book, page_index),
+            PAGE_MAX_NEW_TOKENS,
+            lambda output: _parse_page(output, book.age_range),
+            make_on_token,
+        )
+        if on_progress is not None:
+            on_progress(total, total)
+        return draft

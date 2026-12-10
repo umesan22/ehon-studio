@@ -1,0 +1,352 @@
+import json
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import pytest
+
+from ehon import __main__ as cli
+from ehon.models import prompts, story_local
+from ehon.models.age_rules import AGE_RULES, count_chars
+from ehon.models.manager import ModelManager
+from ehon.models.story_local import (
+    PAGE_EXTRA_OUTPUT_CHARS,
+    LocalStoryEngine,
+    StoryError,
+    extract_json,
+    finish_image_prompt,
+)
+from ehon.reading.llm_resolver import LLMResolver
+from ehon.schemas import Book
+
+SUFFIX = "empty space at the bottom, no text, no letters"
+
+
+@dataclass
+class Call:
+    prompt: str
+    max_new_tokens: int
+    system: str
+
+
+@dataclass
+class ScriptedLLM:
+    """Stands in for generate_text: returns the outputs in order and records the calls."""
+
+    outputs: list[str]
+    calls: list[Call] = field(default_factory=list)
+
+    def __call__(
+        self,
+        prompt: str,
+        max_new_tokens: int,
+        on_token: Callable[[str], None] | None,
+        system: str,
+    ) -> str:
+        self.calls.append(Call(prompt, max_new_tokens, system))
+        output = self.outputs.pop(0)
+        if on_token is not None:
+            for piece in (output[i : i + 10] for i in range(0, len(output), 10)):
+                on_token(piece)
+        return output
+
+
+def page_json(text: str, image_prompt: str = "A small red fox with a big blue hat") -> str:
+    return json.dumps({"text": text, "image_prompt": image_prompt}, ensure_ascii=False)
+
+
+def make_engine(outputs: list[str]) -> tuple[LocalStoryEngine, ScriptedLLM]:
+    llm = ScriptedLLM(outputs)
+    return LocalStoryEngine(manager=ModelManager(keep_loaded=False), generate_text=llm), llm
+
+
+def make_book(age_range: str = "3-5") -> Book:
+    return Book.model_validate(
+        {
+            "id": "0123abcd",
+            "request_text": "キツネの絵本",
+            "age_range": age_range,
+            "character_sheet": "コン: a small orange fox, with a big green scarf",
+            "synopsis": "1. コンが もりで どんぐりを みつける。",
+        }
+    )
+
+
+def test_write_page_with_valid_json() -> None:
+    engine, llm = make_engine([page_json("きつねの コンは どんぐりを みつけました。")])
+    progress: list[tuple[int, int]] = []
+
+    draft = engine.write_page(make_book(), 1, lambda done, total: progress.append((done, total)))
+
+    assert draft.text == "きつねの コンは どんぐりを みつけました。"
+    assert draft.image_prompt == f"A small red fox with a big blue hat, {SUFFIX}"
+    assert len(llm.calls) == 1
+    assert llm.calls[0].system == prompts.page_system_prompt("3-5")
+    assert "キツネの絵本" in llm.calls[0].prompt
+    assert "a big green scarf" in llm.calls[0].prompt
+    assert "1ページ目" in llm.calls[0].prompt
+
+    total = AGE_RULES["3-5"].max_chars + PAGE_EXTRA_OUTPUT_CHARS
+    assert progress[0] == (10, total)
+    assert progress[-1] == (total, total)
+    assert [done for done, _ in progress] == sorted(done for done, _ in progress)
+
+
+def test_write_page_retries_once_after_invalid_json() -> None:
+    engine, llm = make_engine(
+        [
+            "きつねの コンは どんぐりを みつけました。",
+            "```json\n" + page_json("コンは わらいました。") + "\n```",
+        ]
+    )
+
+    draft = engine.write_page(make_book(), 1, None)
+
+    assert draft.text == "コンは わらいました。"
+    assert len(llm.calls) == 2
+    retry = llm.calls[1].prompt
+    assert retry.startswith(llm.calls[0].prompt)
+    assert "JSON の形が正しくない" in retry
+    assert "きつねの コンは どんぐりを みつけました。" in retry
+    assert llm.calls[1].system == llm.calls[0].system
+
+
+def test_write_page_retries_once_when_text_is_too_long() -> None:
+    too_long = "あ" * 51
+    engine, llm = make_engine([page_json(too_long), page_json("コンは はしりました。")])
+
+    draft = engine.write_page(make_book(), 1, None)
+
+    assert draft.text == "コンは はしりました。"
+    assert len(llm.calls) == 2
+    assert "51文字" in llm.calls[1].prompt
+    assert "50文字" in llm.calls[1].prompt
+
+
+def test_write_page_does_not_count_spaces() -> None:
+    text = "あ " * 50
+    engine, llm = make_engine([page_json(text)])
+
+    draft = engine.write_page(make_book(), 1, None)
+
+    assert draft.text == text.strip()
+    assert len(llm.calls) == 1
+
+
+def test_write_page_fails_after_two_unusable_outputs() -> None:
+    engine, llm = make_engine(["not json", page_json("あ" * 51)])
+
+    with pytest.raises(StoryError, match="上限"):
+        engine.write_page(make_book(), 1, None)
+    assert len(llm.calls) == 2
+
+
+def test_write_page_rejects_missing_keys() -> None:
+    engine, llm = make_engine(
+        [json.dumps({"text": "コンは ねました。"}), json.dumps({"image_prompt": "a fox"})]
+    )
+
+    with pytest.raises(StoryError, match="（text）"):
+        engine.write_page(make_book(), 1, None)
+
+
+def test_write_page_retries_after_blank_text() -> None:
+    engine, llm = make_engine([page_json("   "), page_json("コンは ねました。")])
+
+    draft = engine.write_page(make_book(), 1, None)
+
+    assert draft.text == "コンは ねました。"
+    assert len(llm.calls) == 2
+    assert "（text）" in llm.calls[1].prompt
+
+
+def test_write_page_uses_the_age_rule() -> None:
+    engine, llm = make_engine([page_json("あ" * 21), page_json("ぽつぽつ、ざあざあ。")])
+
+    engine.write_page(make_book("0-2"), 1, None)
+
+    assert llm.calls[0].system == prompts.page_system_prompt("0-2")
+    assert "21文字" in llm.calls[1].prompt
+
+
+def test_finish_image_prompt_adds_suffix_once() -> None:
+    assert finish_image_prompt("a fox.") == f"a fox, {SUFFIX}"
+    assert finish_image_prompt(f"a fox, {SUFFIX}.") == f"a fox, {SUFFIX}"
+    assert (
+        finish_image_prompt("A fox. Empty space at the bottom, no text, no letters.")
+        == f"A fox, {SUFFIX}"
+    )
+
+
+def test_extract_json_ignores_text_around() -> None:
+    assert extract_json('ok\n```json\n{"a": 1}\n```') == '{"a": 1}'
+    assert extract_json("no json") == "no json"
+
+
+PLAN = {
+    "title": "コンと どんぐり",
+    "name": "コン",
+    "appearance": "a small orange fox",
+    "marks": ["a big green scarf", "a tall red hat", "shiny yellow boots"],
+    "synopsis": [
+        "コンが もりで どんぐりを みつける。",
+        "どんぐりが ころころ ころがる。",
+        "コンが どんぐりを おいかける。",
+        "りすの ともだちに あう。",
+        "ふたりで どんぐりを わける。",
+    ],
+}
+
+
+def test_plan_book_from_one_word() -> None:
+    engine, llm = make_engine([json.dumps(PLAN, ensure_ascii=False)])
+
+    plan = engine.plan_book("キツネ", "3-5")
+
+    assert plan.title == "コンと どんぐり"
+    assert plan.character_sheet == (
+        "コン: a small orange fox, with a big green scarf, a tall red hat, shiny yellow boots"
+    )
+    assert plan.synopsis.splitlines() == [
+        f"{i}. {line}" for i, line in enumerate(PLAN["synopsis"], 1)
+    ]
+    assert plan.reference_prompt.startswith("a small orange fox, with a big green scarf")
+    assert "no text" in plan.reference_prompt
+    assert llm.calls[0].system == prompts.plan_system_prompt("3-5")
+    assert "キツネ" in llm.calls[0].prompt
+
+
+def test_plan_book_retries_when_marks_are_not_three() -> None:
+    wrong = {**PLAN, "marks": ["a big green scarf"]}
+    engine, llm = make_engine(
+        [json.dumps(wrong, ensure_ascii=False), json.dumps(PLAN, ensure_ascii=False)]
+    )
+
+    plan = engine.plan_book("キツネ", "3-5")
+
+    assert plan.title == "コンと どんぐり"
+    assert len(llm.calls) == 2
+    assert "marks" in llm.calls[1].prompt
+
+
+def test_plan_book_retries_after_an_empty_mark() -> None:
+    wrong = {**PLAN, "marks": ["a big green scarf", "", "shiny yellow boots"]}
+    engine, llm = make_engine(
+        [json.dumps(wrong, ensure_ascii=False), json.dumps(PLAN, ensure_ascii=False)]
+    )
+
+    plan = engine.plan_book("キツネ", "3-5")
+
+    assert plan.character_sheet.endswith("a big green scarf, a tall red hat, shiny yellow boots")
+    assert len(llm.calls) == 2
+    assert "marks" in llm.calls[1].prompt
+
+
+def test_page_prompt_has_onomatopoeia_and_dialogue_rules() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.page_system_prompt(age_range)
+        assert "擬音は地の文と句点「。」で区切り" in system
+        assert "擬音を1つだけで1文にしない" in system
+        assert "「きょうは あめ。ぽつぽつ、ざあざあ。」" in system
+        assert "会話文は「」で囲み、「」の直前で地の文を句点で終える" in system
+        assert "言い切る" in system
+        assert "助詞の前に空白を入れない" in system
+        assert "何が起きたかが分かる" in system
+        assert SUFFIX in system
+
+
+def test_page_prompt_has_age_rule() -> None:
+    assert "3〜5歳。1〜2文、50文字まで" in prompts.page_system_prompt("3-5")
+    assert "0〜2歳。1文、20文字まで" in prompts.page_system_prompt("0-2")
+    assert "ひらがなのみ" in prompts.page_system_prompt("0-2")
+    assert "12歳〜。4〜5文、200文字まで" in prompts.page_system_prompt("12+")
+
+
+def test_age_rules_table() -> None:
+    table = {
+        age: (rule.min_sentences, rule.max_sentences, rule.max_chars)
+        for age, rule in AGE_RULES.items()
+    }
+    assert table == {
+        "0-2": (1, 1, 20),
+        "3-5": (1, 2, 50),
+        "6-8": (2, 3, 100),
+        "9-11": (3, 4, 150),
+        "12+": (4, 5, 200),
+    }
+    assert AGE_RULES["3-5"].script == "ひらがなとカタカナ"
+    assert count_chars("きょうは あめ。\nぽつぽつ") == 11
+
+
+def test_runs_without_transformers_and_torch() -> None:
+    engine, _ = make_engine([page_json("コンは ねました。")])
+
+    engine.write_page(make_book(), 1, None)
+
+    assert "transformers" not in sys.modules
+    assert "torch" not in sys.modules
+
+
+def test_llm_resolver_picks_the_answer() -> None:
+    llm = ScriptedLLM([" こんにち\n"])
+
+    reading = LLMResolver(llm).resolve("今日", "今日は、よい天気ですね。", ["きょう", "こんにち"])
+
+    assert reading == "こんにち"
+    assert llm.calls[0].system == prompts.RESOLVER_SYSTEM_PROMPT
+    assert "今日は、よい天気ですね。" in llm.calls[0].prompt
+    assert "きょう、こんにち" in llm.calls[0].prompt
+
+
+def test_llm_resolver_falls_back_to_first_candidate() -> None:
+    llm = ScriptedLLM(["わかりません"])
+
+    assert LLMResolver(llm).resolve("今日", "今日は はれ。", ["きょう", "こんにち"]) == "きょう"
+
+
+@dataclass
+class StandInModel:
+    """Stands in for the loaded model returned by load_story_model."""
+
+    calls: list[tuple[str, str, int]] = field(default_factory=list)
+
+    def generate(
+        self,
+        system: str,
+        prompt: str,
+        max_new_tokens: int,
+        on_token: Callable[[str], None] | None,
+    ) -> str:
+        self.calls.append((system, prompt, max_new_tokens))
+        return page_json("コンは ねました。")
+
+
+def test_default_generate_text_uses_the_manager(monkeypatch: pytest.MonkeyPatch) -> None:
+    model = StandInModel()
+    monkeypatch.setattr(story_local, "load_story_model", lambda: model)
+    manager = ModelManager(keep_loaded=False)
+    engine = LocalStoryEngine(manager=manager)
+    book = make_book()
+
+    draft = engine.write_page(book, 1, None)
+
+    assert draft.text == "コンは ねました。"
+    assert [(system, prompt) for system, prompt, _ in model.calls] == [
+        (prompts.page_system_prompt("3-5"), prompts.page_user_prompt(book, 1))
+    ]
+    assert manager.loaded == ["story"]
+    assert "torch" not in sys.modules
+    assert "transformers" not in sys.modules
+
+
+def test_story_command_prints_plan_and_page(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("EHON_FAKE_MODELS", "1")
+
+    cli.main(["story", "キツネの絵本", "--age", "3-5"])
+
+    result = json.loads(capsys.readouterr().out)
+    assert result["plan"]["title"]
+    assert result["page"]["text"]
+    assert result["page"]["image_prompt"]
