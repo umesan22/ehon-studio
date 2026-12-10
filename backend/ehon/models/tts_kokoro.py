@@ -90,10 +90,15 @@ def _unidic_dir() -> Path | None:
     return Path(spec.origin).parent / "dicdir"
 
 
-def _download(filename: str) -> str:
-    from huggingface_hub import hf_hub_download
+def _local_file(filename: str) -> str:
+    """The downloaded ``filename`` of MODEL_ID. Never downloads it.
 
-    return str(hf_hub_download(MODEL_ID, filename))
+    Downloading the model is done by the first-run setup (Task15, Task22).
+    """
+    path = _cached_file(filename)
+    if path is None:
+        raise FileNotFoundError(f"{MODEL_ID}/{filename} is not downloaded")
+    return path
 
 
 class TorchKokoroBackend:
@@ -114,13 +119,15 @@ class TorchKokoroBackend:
         from ehon.models.image_flux import select_device
         from ehon.vendor.kokoro import KModel
 
-        model = KModel(repo_id=MODEL_ID, config=_download(CONFIG_FILE), model=_download(MODEL_FILE))
+        model = KModel(
+            repo_id=MODEL_ID, config=_local_file(CONFIG_FILE), model=_local_file(MODEL_FILE)
+        )
         return model.to(select_device()).eval()
 
     def load_voice(self) -> Any:
         import torch
 
-        return torch.load(_download(VOICE_FILE), weights_only=True)
+        return torch.load(_local_file(VOICE_FILE), weights_only=True)
 
     def infer(self, model: Any, phonemes: str, style: Any) -> bytes:
         import torch

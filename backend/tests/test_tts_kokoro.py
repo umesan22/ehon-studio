@@ -204,6 +204,16 @@ def test_not_available_without_unidic_dictionary(everything_ready: Path) -> None
     assert not make_engine()[0].is_available()
 
 
+def test_local_file_never_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tts_kokoro, "_cached_file", lambda name: None)
+
+    with pytest.raises(FileNotFoundError, match=MODEL_FILE):
+        tts_kokoro._local_file(MODEL_FILE)
+
+    monkeypatch.setattr(tts_kokoro, "_cached_file", lambda name: f"/cache/{name}")
+    assert tts_kokoro._local_file(VOICE_FILE) == f"/cache/{VOICE_FILE}"
+
+
 def test_unidic_dir_is_inside_the_unidic_package(monkeypatch: pytest.MonkeyPatch) -> None:
     spec = type("Spec", (), {"origin": "/site-packages/unidic/__init__.py"})()
     monkeypatch.setattr(tts_kokoro.importlib.util, "find_spec", lambda name: spec)
