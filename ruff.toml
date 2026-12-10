@@ -3,6 +3,10 @@ line-length = 100
 target-version = "py312"
 # First-party packages for import sorting (backend/ehon).
 src = ["backend"]
+# Code copied from upstream projects keeps its original style (backend/ehon/vendor/*/README.md).
+extend-exclude = ["backend/ehon/vendor"]
+# The pre-commit hook passes paths directly, so apply the excludes to them too.
+force-exclude = true
 
 [lint]
 # ANN enforces type annotations on every function's arguments and return value (AGENTS.md).

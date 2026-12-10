@@ -3,6 +3,7 @@
 python -m ehon serve --port 8765
 python -m ehon story "<theme>" --age 3-5
 python -m ehon image "<prompt>" --style watercolor --out page.png
+python -m ehon tts "<reading>" --engine kokoro --out page.wav
 """
 
 import argparse
@@ -15,11 +16,12 @@ import uvicorn
 
 from ehon.api.app import create_app
 from ehon.config import Settings
-from ehon.models.base import ImageEngine, StoryEngine
+from ehon.models.base import ImageEngine, StoryEngine, TTSEngine
 from ehon.schemas import AgeRange, ArtStyle, Book
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+TTS_ENGINES = ("kokoro",)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -36,6 +38,10 @@ def build_parser() -> argparse.ArgumentParser:
     image.add_argument("--out", type=Path, required=True, help="PNG file to write")
     image.add_argument("--seed", type=int, default=0)
     image.add_argument("--reference", type=Path, help="Picture of the main character")
+    tts = subparsers.add_parser("tts", help="Read a kana reading aloud into a wav")
+    tts.add_argument("reading", help="Kana reading with a space before each word")
+    tts.add_argument("--engine", choices=TTS_ENGINES, default="kokoro")
+    tts.add_argument("--out", type=Path, required=True, help="wav file to write")
     return parser
 
 
@@ -57,6 +63,28 @@ def _image_engine() -> ImageEngine:
     from ehon.models.image_flux import FluxImageEngine
 
     return FluxImageEngine()
+
+
+def _tts_engine(name: str) -> TTSEngine:
+    if Settings().fake_models:
+        from ehon.models.fakes import FakeTTSEngine
+
+        return FakeTTSEngine()
+    if name == "kokoro":
+        from ehon.models.tts_kokoro import KokoroTTSEngine
+
+        return KokoroTTSEngine()
+    raise ValueError(f"unknown speech engine {name!r}")
+
+
+def run_tts(reading: str, engine_name: str, out: Path) -> None:
+    """Read ``reading`` into ``out``, printing each finished sentence to stderr."""
+
+    def on_progress(done: int, total: int) -> None:
+        sys.stderr.write(f"sentence {done}/{total}\n")
+
+    path = _tts_engine(engine_name).synthesize(reading, out, on_progress)
+    sys.stdout.write(f"{path}\n")
 
 
 def run_image(prompt: str, style: ArtStyle, out: Path, seed: int, reference: Path | None) -> None:
@@ -93,6 +121,8 @@ def main(argv: list[str] | None = None) -> None:
         run_story(args.theme, args.age)
     elif args.command == "image":
         run_image(args.prompt, args.style, args.out, args.seed, args.reference)
+    elif args.command == "tts":
+        run_tts(args.reading, args.engine, args.out)
 
 
 if __name__ == "__main__":
