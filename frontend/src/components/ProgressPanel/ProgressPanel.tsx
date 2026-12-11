@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { regeneratePage } from '../../api/books'
 import { useJobEvents } from '../../hooks/useJobEvents'
+import type { RegenerateTarget } from '../../types'
 
 const FAILED_STAGE_NAMES: Record<string, string> = {
   story: 'おはなし作り',
@@ -27,9 +28,11 @@ type Props = {
   pageIndex: number
   jobId: string
   onDone: () => void
+  // What もう一度 makes again: the part the failed job was making.
+  retryTarget?: RegenerateTarget
 }
 
-function ProgressPanel({ bookId, pageIndex, jobId, onDone }: Props) {
+function ProgressPanel({ bookId, pageIndex, jobId, onDone, retryTarget = 'all' }: Props) {
   const [retryJob, setRetryJob] = useState<{ from: string; to: string } | null>(null)
   const currentJobId = retryJob?.from === jobId ? retryJob.to : jobId
   const event = useJobEvents(currentJobId, onDone)
@@ -40,7 +43,7 @@ function ProgressPanel({ bookId, pageIndex, jobId, onDone }: Props) {
     setRetrying(true)
     setRetryError(false)
     try {
-      const { job_id } = await regeneratePage(bookId, pageIndex, 'all')
+      const { job_id } = await regeneratePage(bookId, pageIndex, retryTarget)
       setRetryJob({ from: jobId, to: job_id })
     } catch {
       setRetryError(true)

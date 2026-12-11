@@ -1,0 +1,30 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 14px 18px;
+  color: #fff;
+  border-color: var(--leaf);
+  background: var(--leaf);
+
+  &:hover:not(:disabled) {
+    border-color: var(--leaf-deep);
+    background: var(--leaf-deep);
+  }
+
+  // A triangle to play and a square to stop, drawn so no glyph is read aloud.
+  &::before {
+    content: '';
+    inline-size: 0;
+    block-size: 0;
+    border-block: 5px solid transparent;
+    border-inline-start: 8px solid currentColor;
+  }
+
+  &[data-playing='true']::before {
+    inline-size: 9px;
+    block-size: 9px;
+    border: 0;
+    background: currentColor;
+  }
+}

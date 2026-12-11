@@ -1,0 +1,233 @@
+@use '../../styles/mixins' as *;
+
+// The picture on the left and the text on the right, like an open book.
+.page {
+  @include card;
+
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  overflow: clip;
+}
+
+.picture {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  padding: 20px;
+  background: var(--paper-deep);
+
+  img {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    border-radius: 10px;
+    background: var(--paper);
+  }
+}
+
+@media (width < 820px) {
+  .page {
+    grid-template-columns: 1fr;
+  }
+
+  .picture {
+    padding-block-end: 16px;
+  }
+}
+
+.pictureEmpty {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  aspect-ratio: 1;
+  border: 2px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.number {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 10px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  border-radius: 50%;
+  background: var(--sun);
+  font-weight: 800;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  cursor: pointer;
+
+  input {
+    appearance: none;
+    position: relative;
+    flex: none;
+    inline-size: 32px;
+    block-size: 18px;
+    margin: 0;
+    border-radius: 9px;
+    background: var(--line-strong);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset-block-start: 2px;
+      inset-inline-start: 2px;
+      inline-size: 14px;
+      block-size: 14px;
+      border-radius: 50%;
+      background: var(--card);
+      transition: translate 0.15s ease;
+    }
+
+    &:checked {
+      background: var(--leaf);
+
+      &::before {
+        translate: 14px;
+      }
+    }
+  }
+}
+
+.body {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  padding: 24px;
+
+  // ProgressPanel: the progress, or where it stopped and もう一度.
+  > section:has(> progress),
+  > section:has(> button) {
+    display: grid;
+    gap: 8px;
+
+    padding: 14px 16px;
+    border-radius: var(--radius);
+    background: var(--accent-soft);
+
+    p {
+      margin: 0;
+      font-weight: 700;
+    }
+
+    button {
+      justify-self: start;
+    }
+  }
+}
+
+.text {
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 2;
+  letter-spacing: 0.05em;
+}
+
+.edit {
+  display: grid;
+  gap: 10px;
+
+  label {
+    display: grid;
+    gap: 4px;
+    font-weight: 700;
+  }
+
+  textarea {
+    font-size: 1.05rem;
+  }
+}
+
+.editActions {
+  display: flex;
+  gap: 8px;
+}
+
+.save {
+  @include primary-button;
+}
+
+.callout {
+  padding: 12px 16px;
+  border-inline-start: 4px solid var(--note-line);
+  border-radius: var(--radius);
+  background: var(--note);
+
+  p {
+    margin: 0 0 6px;
+    font-weight: 700;
+  }
+
+  ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    padding: 1px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--card);
+  }
+}
+
+.error {
+  @include error-text;
+}
+
+.tools {
+  display: grid;
+  gap: 10px;
+  padding-block-start: 16px;
+  border-block-start: 2px dashed var(--line);
+}
+
+.status {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.textRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+
+  .text {
+    flex: 1;
+  }
+}
+
+.editButton {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  margin-block-end: 4px;
+  padding: 0;
+  color: var(--ink-soft);
+
+  &:hover:not(:disabled) {
+    color: var(--ink);
+  }
+}
