@@ -165,7 +165,8 @@ describe('ProgressPanel', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'もう一度' }))
 
-    expect(await screen.findByText('準備しています 0%')).toBeDefined()
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(2))
+    expect(screen.getByText('準備しています 0%')).toBeDefined()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe(`${API_BASE}/books/b1/pages/1/regenerate`)
@@ -266,9 +267,9 @@ describe('ProgressPanel', () => {
       answer(jobResponse('j2'))
     })
 
-    expect(await screen.findByText('準備しています 0%')).toBeDefined()
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j2/events`))
+    expect(screen.getByText('準備しています 0%')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'もう一度' })).toBeNull()
-    expect(lastSource().url).toBe(`${API_BASE}/jobs/j2/events`)
   })
 
   it('closes the stream when unmounted', () => {

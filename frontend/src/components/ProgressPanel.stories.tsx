@@ -3,6 +3,10 @@ import { fn } from 'storybook/test'
 import type { ProgressEvent, ProgressStage } from '../types'
 import ProgressPanel from './ProgressPanel'
 
+function setGlobal(name: 'EventSource' | 'fetch', value: unknown): void {
+  Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
+}
+
 function fakeServer(jobs: Record<string, ProgressEvent[]>, stepMs: number, retryJobId = 'retry') {
   return () => {
     const originalEventSource = globalThis.EventSource
@@ -25,11 +29,11 @@ function fakeServer(jobs: Record<string, ProgressEvent[]>, stepMs: number, retry
       }
     }
 
-    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource
-    globalThis.fetch = async () => new Response(JSON.stringify({ job_id: retryJobId }), { status: 202 })
+    setGlobal('EventSource', FakeEventSource)
+    setGlobal('fetch', async () => new Response(JSON.stringify({ job_id: retryJobId }), { status: 202 }))
     return () => {
-      globalThis.EventSource = originalEventSource
-      globalThis.fetch = originalFetch
+      setGlobal('EventSource', originalEventSource)
+      setGlobal('fetch', originalFetch)
     }
   }
 }
@@ -110,9 +114,9 @@ export const RetryFails: Story = {
   beforeEach: () => {
     const restore = fakeServer({ job: [FAILED_AT_IMAGE[3]] }, 0)()
     const originalFetch = globalThis.fetch
-    globalThis.fetch = async () => new Response('{}', { status: 409 })
+    setGlobal('fetch', async () => new Response('{}', { status: 409 }))
     return () => {
-      globalThis.fetch = originalFetch
+      setGlobal('fetch', originalFetch)
       restore()
     }
   },
