@@ -89,6 +89,8 @@ MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GP
 
 `frontend/package-lock.json` の devDependencies（Vite、TypeScript、oxlint、Vitest、jsdom、Testing Library など）と、その間接の依存を確かめた。GPL と LGPL のものはない。どれも開発、テスト、ビルドのときだけ使い、配布物には入らない。
 
+Storybook（`storybook`、`@storybook/react-vite`、どちらも 11.0.4、MIT）を足した。部品の見た目を確かめるためだけに使い、配布物には入らない。これで増えた間接の依存は83個で、`tslib`（0BSD）のほかはすべて MIT（`frontend/package-lock.json` で確認。確認日 2026-12-11）。
+
 MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GPL や LGPL ではなく、許容する。
 
 | 部品 | ライセンス | 入る経路 |
@@ -97,6 +99,7 @@ MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GP
 | lru-cache | BlueOak-1.0.0 | jsdom |
 | picocolors | ISC | vite（postcss）、@testing-library/dom |
 | saxes | ISC | jsdom |
+| tslib | 0BSD | WebAssembly 版の部品（`@oxc-resolver/binding-wasm32-wasi` など）の任意の依存 |
 
 electron-builder などのデスクトップの開発用の道具は、まだ確かめていない。
 
