@@ -272,6 +272,64 @@ def test_edit_page_while_it_is_made_again_is_409(
     assert client.patch(url, json={"text": "犬が いました。"}).status_code == 200
 
 
+def test_delete_book(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client)
+    make_page(client, book["id"])
+    other = create_book(client, request_text="雨の日の話")
+
+    response = client.delete(f"/books/{book['id']}")
+    assert response.status_code == 204
+    assert response.content == b""
+    assert client.get(f"/books/{book['id']}").status_code == 404
+    assert not (data_dir / "books" / book["id"]).exists()
+    assert [b["id"] for b in client.get("/books").json()] == [other["id"]]
+
+
+@pytest.mark.parametrize("book_id", ["0000abcd", "not-an-id"])
+def test_delete_unknown_book_is_404(client: TestClient, book_id: str) -> None:
+    response = client.delete(f"/books/{book_id}")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "book not found"
+
+
+def test_delete_book_with_a_queued_page_is_409(client: TestClient) -> None:
+    book = create_book(client)
+    release = block_jobs(client)
+    job = client.post(f"/books/{book['id']}/pages").json()
+    try:
+        assert client.delete(f"/books/{book['id']}").status_code == 409
+        assert client.get(f"/books/{book['id']}").status_code == 200
+    finally:
+        release.set()
+    assert read_events(client, job["job_id"])[-1]["stage"] == "done"
+    assert client.delete(f"/books/{book['id']}").status_code == 204
+
+
+def test_delete_book_while_a_page_is_made_again_is_409(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = create_book(client)
+    make_page(client, book["id"])
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_regenerate(*args: object, **kwargs: object) -> None:
+        started.set()
+        assert release.wait(TIMEOUT)
+
+    monkeypatch.setattr("ehon.api.routes_books.regenerate_page", slow_regenerate)
+    url = f"/books/{book['id']}"
+    job = client.post(f"{url}/pages/1/regenerate", json={"target": "audio"}).json()
+    try:
+        assert started.wait(TIMEOUT)
+        assert client.delete(url).status_code == 409
+        assert client.get(url).status_code == 200
+    finally:
+        release.set()
+    assert read_events(client, job["job_id"])[-1]["stage"] == "done"
+    assert client.delete(url).status_code == 204
+
+
 def test_edit_unknown_page_is_404(client: TestClient) -> None:
     book = create_book(client)
     assert client.patch(f"/books/{book['id']}/pages/1", json={"text": "あ"}).status_code == 404

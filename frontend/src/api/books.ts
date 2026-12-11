@@ -1,0 +1,33 @@
+import type { AddPageResponse, Book, CreateBookRequest } from '../types'
+import { API_BASE } from './client'
+
+export async function createBook(request: CreateBookRequest): Promise<Book> {
+  const response = await fetch(`${API_BASE}/books`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  })
+  if (!response.ok) {
+    throw new Error(`POST /books failed: ${response.status}`)
+  }
+  return (await response.json()) as Book
+}
+
+export async function addPage(bookId: string): Promise<AddPageResponse> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/pages`, {
+    method: 'POST',
+  })
+  if (!response.ok) {
+    throw new Error(`POST /books/${bookId}/pages failed: ${response.status}`)
+  }
+  return (await response.json()) as AddPageResponse
+}
+
+export async function deleteBook(bookId: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}`, {
+    method: 'DELETE',
+  })
+  if (!response.ok) {
+    throw new Error(`DELETE /books/${bookId} failed: ${response.status}`)
+  }
+}

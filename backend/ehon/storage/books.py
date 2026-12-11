@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import uuid
 from pathlib import Path
@@ -129,6 +130,21 @@ class BookStore:
             if book is not None:
                 books.append(book)
         return sorted(books, key=lambda b: b.created_at, reverse=True)
+
+    def delete(self, book_id: str) -> bool:
+        """Remove the folder of a book. False when there is no such book."""
+        try:
+            folder = self.book_dir(book_id)
+        except ValueError:
+            return False
+        if not folder.is_dir():
+            return False
+        # Move it aside first so readers never see a half removed book. The new
+        # name does not match a book id, so get() and list() ignore it.
+        trash = self.root / f".deleted-{book_id}-{uuid.uuid4().hex}"
+        folder.rename(trash)
+        shutil.rmtree(trash)
+        return True
 
     def save_book(self, book: Book) -> None:
         """Write book.json only. Pages are written by save_page."""
