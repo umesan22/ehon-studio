@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { API_BASE } from './api/client'
@@ -15,7 +16,11 @@ describe('App', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<App />)
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    )
 
     expect(screen.getByRole('heading', { name: 'えほんスタジオ' })).toBeDefined()
     expect(await screen.findByText('サーバーに接続しました')).toBeDefined()
@@ -25,7 +30,11 @@ describe('App', () => {
   it('shows unreachable when /health fails', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new TypeError('Failed to fetch')))
 
-    render(<App />)
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    )
 
     expect(await screen.findByText('サーバーに接続できません')).toBeDefined()
   })

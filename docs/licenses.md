@@ -37,6 +37,7 @@
 | PyTorch | モデルの実行 | BSD-3-Clause（同梱の部品は Apache 2.0、MIT、BSD-2-Clause、Zlib など） | 満たす | https://github.com/pytorch/pytorch/blob/main/LICENSE |
 | FastAPI | 生成サーバー | MIT | 満たす | https://github.com/fastapi/fastapi/blob/master/LICENSE |
 | React | 画面 | MIT | 満たす | https://github.com/facebook/react/blob/main/LICENSE |
+| React Router（`react-router`、8.5.4） | 画面の切り替え | MIT | 満たす（確認日 2026-12-11） | https://github.com/remix-run/react-router/blob/main/LICENSE.md |
 | Electron | デスクトップ版 | MIT | 満たす | https://github.com/electron/electron/blob/main/LICENSE |
 
 ## 条件を満たさない部品
@@ -68,6 +69,7 @@ kokoro-onnx（MIT）も検討したが、こちらも phonemizer と espeakng-lo
 
 - Python: fastapi、uvicorn、sudachipy、sudachidict_core、pillow、budoux、torch、diffusers、transformers、accelerate、huggingface_hub、misaki[ja]、numpy を `uv pip compile`（Python 3.12、Apple Silicon の Mac）で解決した67個。
 - npm: react、react-dom、electron の依存を、npm の登録情報（各パッケージの最新版）でたどった16個。
+- npm: react-router 8.5.4 の依存は `@remix-run/route-pattern`（0.22.1）と `cookie-es`（3.1.1）の2個で、どちらも MIT（`frontend/package-lock.json` で確認。確認日 2026-12-11）。
 
 MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GPL や LGPL ではなく、許容する。
 
