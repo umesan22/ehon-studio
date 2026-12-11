@@ -1,0 +1,313 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { API_BASE } from '../../api/client'
+import type { Page, ProgressEvent } from '../../types'
+import PageView from './PageView'
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  url: string
+  closed = false
+  onmessage: ((message: MessageEvent<string>) => void) | null = null
+
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.instances.push(this)
+  }
+
+  close(): void {
+    this.closed = true
+  }
+
+  emit(stage: ProgressEvent['stage'], message = ''): void {
+    const event: ProgressEvent = { stage, label: stage, stage_percent: 100, overall_percent: 100, message }
+    act(() => {
+      this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(event) }))
+    })
+  }
+}
+
+function lastSource(): FakeEventSource {
+  const source = FakeEventSource.instances.at(-1)
+  if (!source) throw new Error('no EventSource was opened')
+  return source
+}
+
+const PAGE: Page = {
+  index: 1,
+  text: 'きつねが もりを あるきました。',
+  reading: 'キツネガ モリヲ アルキマシタ。',
+  ruby: [],
+  warnings: [],
+  image_prompt: 'a fox in a forest',
+  image: 'page_001.png',
+  image_with_text: 'page_001_text.png',
+  narration: true,
+  audio: 'page_001.wav',
+  tts_engine: 'kokoro',
+  status: 'done',
+  failed_stage: null,
+}
+
+const NO_AUDIO: Page = { ...PAGE, narration: false, audio: null, tts_engine: null }
+
+const PAGE_URL = `${API_BASE}/books/b1/pages/1`
+const REGENERATE_URL = `${PAGE_URL}/regenerate`
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status })
+}
+
+type Call = { method: string; url: string; body: unknown }
+
+function fakeServer(jobIds: string[] = ['j1', 'j2']): { calls: Call[]; fetchMock: ReturnType<typeof vi.fn<typeof fetch>> } {
+  const calls: Call[] = []
+  const queue = [...jobIds]
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+    const method = init?.method ?? 'GET'
+    const body: unknown = init?.body ? JSON.parse(init.body as string) : null
+    calls.push({ method, url: String(input), body })
+    if (method === 'PATCH') return json(PAGE)
+    return json({ job_id: queue.shift() }, 202)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return { calls, fetchMock }
+}
+
+function renderPage(page: Page = PAGE, onChanged: () => void = vi.fn<() => void>(), initialJobId?: string) {
+  return render(<PageView bookId="b1" page={page} revision={3} initialJobId={initialJobId} onChanged={onChanged} />)
+}
+
+function image(): HTMLImageElement {
+  return screen.getByRole('img') as HTMLImageElement
+}
+
+function button(name: string): HTMLButtonElement {
+  return screen.getByRole('button', { name }) as HTMLButtonElement
+}
+
+async function editText(text: string): Promise<void> {
+  fireEvent.click(button('本文を編集'))
+  fireEvent.change(screen.getByLabelText('本文'), { target: { value: text } })
+  fireEvent.click(button('保存'))
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull())
+}
+
+beforeEach(() => {
+  FakeEventSource.instances = []
+  vi.stubGlobal('EventSource', FakeEventSource)
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+describe('PageView', () => {
+  it('shows the picture with the text and switches to the plain picture', () => {
+    renderPage()
+
+    expect(image().src).toBe(`${API_BASE}/books/b1/files/page_001_text.png?r=3`)
+    expect(image().alt).toBe(PAGE.text)
+    expect(screen.getByText(PAGE.text)).toBeDefined()
+
+    fireEvent.click(screen.getByLabelText('文字なしの絵を見る'))
+    expect(image().src).toBe(`${API_BASE}/books/b1/files/page_001.png?r=3`)
+
+    fireEvent.click(screen.getByLabelText('文字なしの絵を見る'))
+    expect(image().src).toBe(`${API_BASE}/books/b1/files/page_001_text.png?r=3`)
+  })
+
+  it('shows the play button only when the page has audio', () => {
+    const { unmount } = renderPage()
+    expect(button('読み上げを聞く')).toBeDefined()
+    expect(document.querySelector('audio')?.getAttribute('src')).toBe(`${API_BASE}/books/b1/files/page_001.wav?r=3`)
+    unmount()
+
+    renderPage(NO_AUDIO)
+    expect(screen.queryByRole('button', { name: '読み上げを聞く' })).toBeNull()
+    expect(document.querySelector('audio')).toBeNull()
+  })
+
+  it('offers to make the audio again or to add it', () => {
+    const { unmount } = renderPage()
+    expect(button('読み上げを作り直す')).toBeDefined()
+    expect(screen.queryByRole('button', { name: '読み上げを追加する' })).toBeNull()
+    unmount()
+
+    renderPage(NO_AUDIO)
+    expect(button('読み上げを追加する')).toBeDefined()
+    expect(screen.queryByRole('button', { name: '読み上げを作り直す' })).toBeNull()
+  })
+
+  it('lists the words to check', () => {
+    renderPage({ ...PAGE, warnings: ['方', '今日'] })
+
+    const list = screen.getByRole('list', { name: '読み方を確認してください' })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['方', '今日'])
+  })
+
+  it('shows nothing to check without warnings', () => {
+    renderPage()
+
+    expect(screen.queryByText('読み方を確認してください')).toBeNull()
+  })
+
+  it.each([
+    ['絵を作り直す', 'image'],
+    ['文字を入れ直す', 'text'],
+    ['読み上げを作り直す', 'audio'],
+  ])('%s regenerates %s, follows the job and reloads when done', async (label, target) => {
+    const { calls } = fakeServer(['j1'])
+    const onChanged = vi.fn<() => void>()
+    renderPage(PAGE, onChanged)
+
+    fireEvent.click(button(label))
+
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j1/events`))
+    expect(calls).toEqual([{ method: 'POST', url: REGENERATE_URL, body: { target } }])
+    expect(screen.queryByRole('button', { name: label })).toBeNull()
+
+    lastSource().emit('done')
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(button(label)).toBeDefined()
+  })
+
+  it('adds the audio to a page without audio', async () => {
+    const { calls } = fakeServer(['j1'])
+    renderPage(NO_AUDIO)
+
+    fireEvent.click(button('読み上げを追加する'))
+
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    expect(calls).toEqual([{ method: 'POST', url: REGENERATE_URL, body: { target: 'audio' } }])
+  })
+
+  it('saves the text, then remakes the text layer and the audio in this order', async () => {
+    const { calls } = fakeServer(['j1', 'j2'])
+    const callsAtChange: number[] = []
+    const onChanged = vi.fn<() => void>(() => callsAtChange.push(calls.length))
+    renderPage(PAGE, onChanged)
+
+    await editText('きつねが はしりました。')
+
+    expect(calls).toEqual([
+      { method: 'PATCH', url: PAGE_URL, body: { text: 'きつねが はしりました。' } },
+      { method: 'POST', url: REGENERATE_URL, body: { target: 'text' } },
+      { method: 'POST', url: REGENERATE_URL, body: { target: 'audio' } },
+    ])
+
+    // The saved text is loaded again right after PATCH, before any regenerate.
+    expect(callsAtChange).toEqual([1])
+
+    expect(lastSource().url).toBe(`${API_BASE}/jobs/j1/events`)
+    lastSource().emit('done')
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j2/events`))
+    lastSource().emit('done')
+    expect(onChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries a failed job of the saved text with its own target, then goes on to the audio', async () => {
+    const { calls } = fakeServer(['j1', 'j2', 'j3'])
+    renderPage()
+    await editText('きつねが はしりました。')
+
+    lastSource().emit('failed', 'textlayer: boom')
+    fireEvent.click(button('もう一度'))
+
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j3/events`))
+    expect(calls.at(-1)).toEqual({ method: 'POST', url: REGENERATE_URL, body: { target: 'text' } })
+
+    lastSource().emit('done')
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j2/events`))
+    expect(calls.map((call) => call.body)).toEqual([
+      { text: 'きつねが はしりました。' },
+      { target: 'text' },
+      { target: 'audio' },
+      { target: 'text' },
+    ])
+  })
+
+  it('saves the text and remakes only the text layer without audio', async () => {
+    const { calls } = fakeServer(['j1'])
+    renderPage(NO_AUDIO)
+
+    await editText('きつねが はしりました。')
+
+    expect(calls.map((call) => [call.method, call.body])).toEqual([
+      ['PATCH', { text: 'きつねが はしりました。' }],
+      ['POST', { target: 'text' }],
+    ])
+  })
+
+  it('starts the edit from the current text and can cancel it', () => {
+    const { fetchMock } = fakeServer()
+    renderPage()
+
+    fireEvent.click(button('本文を編集'))
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe(PAGE.text)
+    expect(button('絵を作り直す').disabled).toBe(true)
+
+    fireEvent.click(button('やめる'))
+    expect(screen.queryByLabelText('本文')).toBeNull()
+    expect(screen.getByText(PAGE.text)).toBeDefined()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps the edit and calls no regenerate when saving fails', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json({ detail: 'page is being generated' }, 409))
+    vi.stubGlobal('fetch', fetchMock)
+    const onChanged = vi.fn<() => void>()
+    renderPage(PAGE, onChanged)
+
+    fireEvent.click(button('本文を編集'))
+    fireEvent.change(screen.getByLabelText('本文'), { target: { value: 'あたらしい' } })
+    fireEvent.click(button('保存'))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('保存できませんでした。サーバーの状態を確かめてください')
+    expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('あたらしい')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('shows an error when regenerate fails after saving, with the saved text loaded again', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json(PAGE))
+      .mockResolvedValueOnce(json({}, 500))
+    vi.stubGlobal('fetch', fetchMock)
+    const onChanged = vi.fn<() => void>()
+    renderPage(PAGE, onChanged)
+
+    await editText('あたらしい')
+
+    expect(screen.getByRole('alert').textContent).toBe('作り直せませんでした。サーバーの状態を確かめてください')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(FakeEventSource.instances).toHaveLength(0)
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows an error and keeps the menu when regenerate fails', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json({}, 409)))
+    renderPage()
+
+    fireEvent.click(button('絵を作り直す'))
+
+    expect((await screen.findByRole('alert')).textContent).toBe('作り直せませんでした。サーバーの状態を確かめてください')
+    expect(button('絵を作り直す').disabled).toBe(false)
+    expect(FakeEventSource.instances).toHaveLength(0)
+  })
+
+  it('follows the job that is making the page', () => {
+    const onChanged = vi.fn<() => void>()
+    renderPage({ ...PAGE, status: 'running', image: null, image_with_text: null, audio: null }, onChanged, 'j0')
+
+    expect(lastSource().url).toBe(`${API_BASE}/jobs/j0/events`)
+    expect(screen.getByText('まだ絵がありません')).toBeDefined()
+    expect(screen.queryByRole('button', { name: '絵を作り直す' })).toBeNull()
+
+    lastSource().emit('done')
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+})

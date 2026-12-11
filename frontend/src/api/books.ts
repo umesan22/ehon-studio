@@ -1,4 +1,4 @@
-import type { AddPageResponse, Book, CreateBookRequest, JobResponse, RegenerateTarget } from '../types'
+import type { AddPageResponse, Book, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
 import { API_BASE } from './client'
 
 export async function createBook(request: CreateBookRequest): Promise<Book> {
@@ -11,6 +11,31 @@ export async function createBook(request: CreateBookRequest): Promise<Book> {
     throw new Error(`POST /books failed: ${response.status}`)
   }
   return (await response.json()) as Book
+}
+
+export async function getBook(bookId: string): Promise<Book> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}`)
+  if (!response.ok) {
+    throw new Error(`GET /books/${bookId} failed: ${response.status}`)
+  }
+  return (await response.json()) as Book
+}
+
+// The server serves a page again under the same name, so revision makes the browser fetch it again.
+export function bookFileUrl(bookId: string, name: string, revision: number): string {
+  return `${API_BASE}/books/${encodeURIComponent(bookId)}/files/${encodeURIComponent(name)}?r=${revision}`
+}
+
+export async function editPageText(bookId: string, pageIndex: number, text: string): Promise<Page> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/pages/${pageIndex}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+  if (!response.ok) {
+    throw new Error(`PATCH /books/${bookId}/pages/${pageIndex} failed: ${response.status}`)
+  }
+  return (await response.json()) as Page
 }
 
 export async function addPage(bookId: string): Promise<AddPageResponse> {

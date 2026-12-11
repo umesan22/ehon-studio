@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
-import type { ProgressEvent, ProgressStage } from '../types'
+import type { ProgressEvent, ProgressStage } from '../../types'
 import ProgressPanel from './ProgressPanel'
 
 function setGlobal(name: 'EventSource' | 'fetch', value: unknown): void {

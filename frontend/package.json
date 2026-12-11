@@ -4,12 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "npm run typegen && vite",
+    "build": "npm run typegen && tsc -b && vite build",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build"
+    "build-storybook": "storybook build",
+    "typegen": "hcm \"src/**/*.module.scss\" --arbitraryExtensions",
+    "typegen:watch": "npm run typegen -- --watch"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -24,8 +26,10 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "happy-css-modules": "^5.0.2",
     "jsdom": "^31.0.1",
     "oxlint": "^1.94.0",
+    "sass": "^1.109.0",
     "storybook": "^11.0.4",
     "typescript": "~7.0.2",
     "vite": "^8.4.0",

@@ -1,0 +1,200 @@
+import { useState } from 'react'
+import { bookFileUrl, editPageText, regeneratePage } from '../../api/books'
+import type { Page, RegenerateTarget } from '../../types'
+import AudioPlayer from '../AudioPlayer/AudioPlayer'
+import ProgressPanel from '../ProgressPanel/ProgressPanel'
+import styles from './PageView.module.scss'
+import RegenerateMenu from '../RegenerateMenu/RegenerateMenu'
+
+const REGENERATE_FAILED_MESSAGE = '作り直せませんでした。サーバーの状態を確かめてください'
+const SAVE_FAILED_MESSAGE = '保存できませんでした。サーバーの状態を確かめてください'
+
+type Props = {
+  bookId: string
+  page: Page
+  revision: number
+  initialJobId?: string
+  onChanged: () => void
+}
+
+type Job = {
+  id: string
+  target: RegenerateTarget
+}
+
+function PageView({ bookId, page, revision, initialJobId, onChanged }: Props) {
+  // The job that makes the page from the start counts as "all".
+  const [jobs, setJobs] = useState<Job[]>(initialJobId ? [{ id: initialJobId, target: 'all' }] : [])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [showPlain, setShowPlain] = useState(false)
+  const [draft, setDraft] = useState<string | null>(null)
+
+  const following = jobs.length > 0
+  const hasAudio = page.audio !== null
+
+  function handleJobDone(): void {
+    const rest = jobs.slice(1)
+    setJobs(rest)
+    if (rest.length === 0) onChanged()
+  }
+
+  async function handleRegenerate(target: RegenerateTarget): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      const { job_id } = await regeneratePage(bookId, page.index, target)
+      setJobs([{ id: job_id, target }])
+    } catch {
+      setError(REGENERATE_FAILED_MESSAGE)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleSave(text: string): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      await editPageText(bookId, page.index, text)
+    } catch {
+      setError(SAVE_FAILED_MESSAGE)
+      setBusy(false)
+      return
+    }
+    setDraft(null)
+    // Shows the saved text and its warnings while the jobs run.
+    onChanged()
+    // Not "all": the picture stays. The server runs the jobs one at a time in this order.
+    const targets: RegenerateTarget[] = hasAudio ? ['text', 'audio'] : ['text']
+    const started: Job[] = []
+    try {
+      for (const target of targets) {
+        const { job_id } = await regeneratePage(bookId, page.index, target)
+        started.push({ id: job_id, target })
+      }
+    } catch {
+      setError(REGENERATE_FAILED_MESSAGE)
+    } finally {
+      setBusy(false)
+    }
+    if (started.length > 0) setJobs(started)
+  }
+
+  const imageName = showPlain ? page.image : (page.image_with_text ?? page.image)
+
+  return (
+    <article className={styles.page} aria-label={`${page.index}ページ`}>
+      <div className={styles.picture}>
+        <span className={styles.number} aria-hidden="true">
+          {page.index}
+        </span>
+        {imageName ? (
+          <img src={bookFileUrl(bookId, imageName, revision)} alt={page.text} />
+        ) : (
+          <p className={styles.pictureEmpty}>まだ絵がありません</p>
+        )}
+        {page.image && (
+          <label className={styles.switch}>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={showPlain}
+              onChange={(event) => setShowPlain(event.target.checked)}
+            />
+            文字なしの絵を見る
+          </label>
+        )}
+      </div>
+
+      <div className={styles.body}>
+        {draft === null ? (
+          <div className={styles.textRow}>
+            <p className={styles.text}>{page.text}</p>
+            {!following && (
+              <button
+                type="button"
+                className={styles.editButton}
+                aria-label="本文を編集"
+                title="本文を編集"
+                disabled={busy}
+                onClick={() => setDraft(page.text)}
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path
+                    d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3ZM13.5 8.5l2 2"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            )}
+          </div>
+        ) : (
+          <form
+            className={styles.edit}
+            onSubmit={(event) => {
+              event.preventDefault()
+              void handleSave(draft)
+            }}
+          >
+            <label>
+              本文
+              <textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
+            </label>
+            <div className={styles.editActions}>
+              <button type="submit" className={styles.save} disabled={busy}>
+                保存
+              </button>
+              <button type="button" disabled={busy} onClick={() => setDraft(null)}>
+                やめる
+              </button>
+            </div>
+          </form>
+        )}
+
+        {page.warnings.length > 0 && (
+          <section className={styles.callout}>
+            <p id={`warnings-${page.index}`}>読み方を確認してください</p>
+            <ul aria-labelledby={`warnings-${page.index}`}>
+              {page.warnings.map((word) => (
+                <li key={word}>{word}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {page.audio && <AudioPlayer src={bookFileUrl(bookId, page.audio, revision)} />}
+
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
+
+        {following ? (
+          <ProgressPanel
+            bookId={bookId}
+            pageIndex={page.index}
+            jobId={jobs[0].id}
+            retryTarget={jobs[0].target}
+            onDone={handleJobDone}
+          />
+        ) : (
+          <div className={styles.tools}>
+            {(page.status === 'pending' || page.status === 'running') && (
+              <p className={styles.status}>このページを作っています</p>
+            )}
+            {page.status === 'failed' && <p className={styles.status}>このページはうまく作れませんでした</p>}
+            <RegenerateMenu hasAudio={hasAudio} disabled={busy || draft !== null} onSelect={handleRegenerate} />
+          </div>
+        )}
+      </div>
+    </article>
+  )
+}
+
+export default PageView

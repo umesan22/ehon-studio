@@ -91,14 +91,20 @@ MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GP
 
 Storybook（`storybook`、`@storybook/react-vite`、どちらも 11.0.4、MIT）を足した。部品の見た目を確かめるためだけに使い、配布物には入らない。これで増えた間接の依存は78個で、`tslib`（0BSD）のほかはすべて MIT（`frontend/package-lock.json` で確認。確認日 2026-12-11）。
 
+画面のスタイルを SCSS の CSS Modules で書くため、`sass`（1.109.0、MIT）と、CSS Modules の型を作る `happy-css-modules`（5.0.2、MIT）を足した。どちらも開発とビルドのときだけ使い、配布物には入らない。これで増えたパッケージは60個（直接の依存が2個、間接の依存が58個）。内訳は MIT が52個、ISC が5個（`common-path-prefix`、`icss-utils`、`postcss-modules-extract-imports`、`postcss-modules-scope`、`postcss-modules-values`）、BSD-3-Clause が1個（`source-map`）、BlueOak-1.0.0 が1個（`graceful-fs`）、CC0-1.0 が1個（`string-hash`）（`frontend/package-lock.json` で確認。確認日 2026-12-11）。
+
 MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GPL や LGPL ではなく、許容する。
 
 | 部品 | ライセンス | 入る経路 |
 | --- | --- | --- |
 | lightningcss（と OS ごとの `lightningcss-*`） | MPL-2.0 | vite（CSS の変換） |
+| graceful-fs | BlueOak-1.0.0 | happy-css-modules（enhanced-resolve） |
 | lru-cache | BlueOak-1.0.0 | jsdom |
 | picocolors | ISC | vite（postcss）、@testing-library/dom |
 | saxes | ISC | jsdom |
+| icss-utils、postcss-modules-extract-imports、postcss-modules-scope、postcss-modules-values | ISC | happy-css-modules（postcss-modules） |
+| common-path-prefix | ISC | happy-css-modules（@file-cache/core） |
+| string-hash | CC0-1.0 | happy-css-modules（postcss-modules） |
 | tslib | 0BSD | WebAssembly 版の部品（`@oxc-resolver/binding-wasm32-wasi` など）の任意の依存 |
 
 electron-builder などのデスクトップの開発用の道具は、まだ確かめていない。

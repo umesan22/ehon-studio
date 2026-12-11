@@ -1,13 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Route, Routes, useParams } from 'react-router'
+import { Route, Routes } from 'react-router'
 import { getHealth } from './api/client'
-import NewBookPage from './pages/NewBookPage'
-
-// Placeholder until the book screen is built (Task17 and later).
-function BookPlaceholder() {
-  const { id } = useParams()
-  return <p>絵本 {id} を作っています</p>
-}
+import styles from './App.module.scss'
+import BookPage from './pages/BookPage/BookPage'
+import NewBookPage from './pages/NewBookPage/NewBookPage'
 
 type ServerStatus = 'connected' | 'unreachable'
 
@@ -34,12 +30,18 @@ function App() {
   }, [])
 
   return (
-    <main>
-      <h1>えほんスタジオ</h1>
-      {status && <p>{STATUS_TEXT[status]}</p>}
+    <main className={styles.app}>
+      <header className={styles.header}>
+        <h1>えほんスタジオ</h1>
+        {status && (
+          <p className={styles.serverStatus} data-status={status}>
+            {STATUS_TEXT[status]}
+          </p>
+        )}
+      </header>
       <Routes>
         <Route path="/" element={<NewBookPage />} />
-        <Route path="/books/:id" element={<BookPlaceholder />} />
+        <Route path="/books/:id" element={<BookPage />} />
       </Routes>
     </main>
   )

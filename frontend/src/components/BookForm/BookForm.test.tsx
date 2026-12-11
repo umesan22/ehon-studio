@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from '../api/client'
-import NewBookPage from '../pages/NewBookPage'
-import type { CreateBookRequest } from '../types'
+import { API_BASE } from '../../api/client'
+import NewBookPage from '../../pages/NewBookPage/NewBookPage'
+import type { CreateBookRequest } from '../../types'
 import BookForm from './BookForm'
 
 afterEach(() => {

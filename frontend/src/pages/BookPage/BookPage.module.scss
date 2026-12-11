@@ -1,0 +1,29 @@
+@use '../../styles/mixins' as *;
+
+.book {
+  display: grid;
+  gap: 32px;
+}
+
+.title {
+  font-size: clamp(1.4rem, 3vw, 1.8rem);
+  text-align: center;
+
+  &::after {
+    content: '';
+    display: block;
+    inline-size: 56px;
+    block-size: 4px;
+    margin: 10px auto 0;
+    border-radius: 2px;
+    background: var(--sun);
+  }
+}
+
+.loading {
+  color: var(--ink-soft);
+}
+
+.error {
+  @include error-text;
+}

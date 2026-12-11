@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <rect width="400" height="400" fill="#f6ecd6"/>
+  <circle cx="320" cy="80" r="36" fill="#f2b544"/>
+  <path d="M0 300 Q100 250 200 290 T400 280 V400 H0Z" fill="#9cbf8a"/>
+  <path d="M0 340 Q120 310 220 340 T400 330 V400 H0Z" fill="#7ea66f"/>
+  <path d="M60 300 L90 180 L120 300Z" fill="#5f8c6a"/>
+  <rect x="86" y="300" width="8" height="20" fill="#7a5a3a"/>
+  <path d="M300 290 L330 160 L360 290Z" fill="#5f8c6a"/>
+  <rect x="326" y="290" width="8" height="22" fill="#7a5a3a"/>
+  <g transform="translate(200 300)">
+    <ellipse cx="0" cy="0" rx="34" ry="22" fill="#d9763f"/>
+    <path d="M28 -6 Q62 -30 58 6 Q50 20 30 8Z" fill="#d9763f"/>
+    <path d="M52 -4 Q62 -10 58 6Z" fill="#fffdf8"/>
+    <circle cx="-32" cy="-24" r="18" fill="#d9763f"/>
+    <path d="M-44 -36 L-48 -58 L-34 -42Z M-26 -40 L-18 -60 L-14 -38Z" fill="#d9763f"/>
+    <path d="M-50 -20 L-64 -16 L-48 -12Z" fill="#fffdf8"/>
+    <circle cx="-36" cy="-28" r="2.5" fill="#3e3329"/>
+    <circle cx="-64" cy="-16" r="2.5" fill="#3e3329"/>
+  </g>
+  <g fill="#8a5a2b">
+    <ellipse cx="150" cy="320" rx="7" ry="9"/>
+    <path d="M143 313 Q150 305 157 313Z" fill="#5a3b1e"/>
+  </g>
+</svg>
