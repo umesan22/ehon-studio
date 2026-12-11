@@ -5,8 +5,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ehon.api import AppState
 from ehon.api.app import create_app
 from ehon.api.routes_system import (
     MODELS,
@@ -212,7 +214,11 @@ def block_jobs(client: TestClient) -> threading.Event:
     def blocker(emit: EventFn) -> None:
         assert release.wait(TIMEOUT)
 
-    client.app.state.ehon.jobs.submit(blocker)  # type: ignore[attr-defined]
+    app = client.app
+    assert isinstance(app, FastAPI)
+    state = app.state.ehon
+    assert isinstance(state, AppState)
+    state.jobs.submit(blocker)
     return release
 
 

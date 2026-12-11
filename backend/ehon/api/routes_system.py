@@ -101,7 +101,7 @@ def total_memory_bytes() -> int:
     if sys.platform == "win32":
         status = _MemoryStatus()
         status.dwLength = ctypes.sizeof(_MemoryStatus)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))  # type: ignore[attr-defined]
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
         return int(status.ullTotalPhys)
     return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
 
