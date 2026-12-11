@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Route, Routes, useParams } from 'react-router'
 import { getHealth } from './api/client'
-import NewBookPage from './pages/NewBookPage'
+import NewBookPage from './pages/NewBookPage/NewBookPage'
 
 // Placeholder until the book screen is built (Task17 and later).
 function BookPlaceholder() {

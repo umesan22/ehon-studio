@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react'
-import type { AgeRange, ArtStyle, CreateBookRequest } from '../types'
+import type { AgeRange, ArtStyle, CreateBookRequest } from '../../types'
 
 const AGE_OPTIONS: { value: AgeRange; label: string }[] = [
   { value: '0-2', label: '0〜2歳' },

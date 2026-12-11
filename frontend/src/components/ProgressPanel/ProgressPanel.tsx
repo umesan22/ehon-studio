@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { regeneratePage } from '../api/books'
-import { useJobEvents } from '../hooks/useJobEvents'
+import { regeneratePage } from '../../api/books'
+import { useJobEvents } from '../../hooks/useJobEvents'
 
 const FAILED_STAGE_NAMES: Record<string, string> = {
   story: 'おはなし作り',

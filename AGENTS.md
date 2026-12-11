@@ -25,6 +25,7 @@ Python（FastAPI）のバックエンド、React + TypeScript のフロント、
 - モノレポ。backend/、frontend/、desktop/、docs/ を1つのリポジトリに置く
 - 生成サーバーのポートは開発時 8765 固定。データは ./data/（Git に入れない）
 - Python のテストは backend/tests/test_<モジュール名>.py。関数の引数と戻り値には必ず型を付ける
+- 画面の部品は frontend/src/components/<名前>/、ページは frontend/src/pages/<名前>/ に1つずつフォルダを切り、中に <名前>.tsx、<名前>.module.scss、<名前>.test.tsx、<名前>.stories.tsx を置く。index.ts は置かない
 - docs/design.md、docs/handoff.md、HANDOFF_ALL.md は手元だけの文書。コミットもプッシュもしない。Issue、PR、コード、README から参照しない
 - コードの識別子とコメントは英語。画面の文言、Issue、PR、コミット文は日本語
 - コミットは Conventional Commits の接頭辞（feat / fix / docs / test / chore）を付ける
