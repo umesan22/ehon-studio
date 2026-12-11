@@ -5,7 +5,7 @@ import threading
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, StringConstraints
 
 from ehon.api import AppState, get_state
@@ -81,6 +81,21 @@ def list_books(state: State) -> list[Book]:
 @router.get("/books/{book_id}")
 def get_book(book_id: str, state: State) -> Book:
     return _book(state, book_id)
+
+
+@router.delete("/books/{book_id}", status_code=204)
+def delete_book(book_id: str, state: State) -> Response:
+    """Remove a book and its files. 409 while a job of one of its pages is left.
+
+    _new_page_lock keeps a new page from being queued, and page_lock keeps a
+    job from being counted or a page from being edited, until the folder is gone.
+    """
+    with _new_page_lock, state.page_lock:
+        _book(state, book_id)
+        if any(key[0] == book_id for key in state.page_jobs):
+            raise HTTPException(status_code=409, detail="book is being generated")
+        state.store.delete(book_id)
+    return Response(status_code=204)
 
 
 @router.post("/books/{book_id}/pages", status_code=202)

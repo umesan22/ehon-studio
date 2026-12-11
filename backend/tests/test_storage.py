@@ -124,6 +124,32 @@ def test_get_missing_or_invalid_id_returns_none(store: BookStore) -> None:
     assert store.get("") is None
 
 
+def test_delete_removes_the_book_folder(store: BookStore) -> None:
+    book = store.create("キツネの絵本")
+    store.save_page(book.id, sample_page())
+    other = store.create("雨の日の話")
+    folder = store.book_dir(book.id)
+
+    assert store.delete(book.id) is True
+    assert not folder.exists()
+    assert store.get(book.id) is None
+    assert [b.id for b in store.list()] == [other.id]
+    assert sorted(p.name for p in store.root.iterdir()) == [other.id]
+
+
+def test_delete_missing_or_invalid_id_returns_false(store: BookStore, tmp_path: Path) -> None:
+    outside = tmp_path / "keep"
+    outside.mkdir()
+    store.root.mkdir(parents=True)
+
+    assert store.delete("00000000") is False
+    assert store.delete("../keep") is False
+    assert store.delete("..") is False
+    assert store.delete("") is False
+    assert outside.is_dir()
+    assert store.root.is_dir()
+
+
 def test_list_returns_newest_first(store: BookStore) -> None:
     assert store.list() == []
     first = store.create("1冊目")
