@@ -89,7 +89,7 @@ MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GP
 
 `frontend/package-lock.json` の devDependencies（Vite、TypeScript、oxlint、Vitest、jsdom、Testing Library など）と、その間接の依存を確かめた。GPL と LGPL のものはない。どれも開発、テスト、ビルドのときだけ使い、配布物には入らない。
 
-Storybook（`storybook`、`@storybook/react-vite`、どちらも 11.0.4、MIT）を足した。部品の見た目を確かめるためだけに使い、配布物には入らない。これで増えた間接の依存は83個で、`tslib`（0BSD）のほかはすべて MIT（`frontend/package-lock.json` で確認。確認日 2026-12-11）。
+Storybook（`storybook`、`@storybook/react-vite`、どちらも 11.0.4、MIT）を足した。部品の見た目を確かめるためだけに使い、配布物には入らない。これで増えた間接の依存は78個で、`tslib`（0BSD）のほかはすべて MIT（`frontend/package-lock.json` で確認。確認日 2026-12-11）。
 
 MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GPL や LGPL ではなく、許容する。
 
