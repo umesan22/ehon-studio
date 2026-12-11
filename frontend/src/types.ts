@@ -51,3 +51,29 @@ export type AddPageResponse = {
   job_id: string
   page_index: number
 }
+
+// Mirrors backend/ehon/pipeline/progress.py.
+export type ProgressStage =
+  | 'story'
+  | 'reading'
+  | 'image'
+  | 'textlayer'
+  | 'tts'
+  | 'loading'
+  | 'download'
+  | 'done'
+  | 'failed'
+
+export type ProgressEvent = {
+  stage: ProgressStage
+  label: string
+  stage_percent: number
+  overall_percent: number
+  message: string
+}
+
+export type RegenerateTarget = 'image' | 'text' | 'audio' | 'all'
+
+export type JobResponse = {
+  job_id: string
+}
