@@ -12,7 +12,10 @@ from typing import Literal
 from pydantic import BaseModel
 
 Stage = Literal["story", "reading", "image", "textlayer", "tts"]
-EventStage = Literal["story", "reading", "image", "textlayer", "tts", "loading", "done", "failed"]
+# "download" is sent only by model download jobs, never by a page.
+EventStage = Literal[
+    "story", "reading", "image", "textlayer", "tts", "loading", "download", "done", "failed"
+]
 
 STAGES: tuple[Stage, ...] = ("story", "reading", "image", "textlayer", "tts")
 STAGE_WEIGHTS: dict[Stage, int] = {

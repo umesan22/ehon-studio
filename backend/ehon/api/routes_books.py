@@ -1,0 +1,166 @@
+"""Books, their pages and the files of the pages."""
+
+import re
+import threading
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, StringConstraints
+
+from ehon.api import AppState, get_state
+from ehon.api.routes_reading import dictionary_paths
+from ehon.pipeline.page import RegenerateTarget, generate_page, regenerate_page
+from ehon.pipeline.progress import EventFn
+from ehon.reading.pipeline import generate_reading
+from ehon.schemas import AgeRange, ArtStyle, Book, Page
+
+router = APIRouter()
+
+State = Annotated[AppState, Depends(get_state)]
+# The only files of a book folder that are served: pictures, audio and the reference picture.
+FILE_NAME_PATTERN = re.compile(r"page_\d{3,}(?:\.png|_text\.png|\.wav)|reference\.png")
+
+# Two requests for a new page must not get the same page index.
+_new_page_lock = threading.Lock()
+
+
+class CreateBookRequest(BaseModel):
+    request_text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    age_range: AgeRange = "3-5"
+    art_style: ArtStyle = "watercolor"
+    narration: bool = True
+
+
+class AddPageRequest(BaseModel):
+    # The book's narration when None.
+    narration: bool | None = None
+
+
+class AddPageResponse(BaseModel):
+    job_id: str
+    page_index: int
+
+
+class EditPageRequest(BaseModel):
+    text: str
+
+
+class RegenerateRequest(BaseModel):
+    target: RegenerateTarget
+
+
+class JobResponse(BaseModel):
+    job_id: str
+
+
+def _book(state: AppState, book_id: str) -> Book:
+    book = state.store.get(book_id)
+    if book is None:
+        raise HTTPException(status_code=404, detail="book not found")
+    return book
+
+
+def _page(book: Book, index: int) -> Page:
+    page = next((p for p in book.pages if p.index == index), None)
+    if page is None:
+        raise HTTPException(status_code=404, detail="page not found")
+    return page
+
+
+@router.post("/books", status_code=201)
+def create_book(body: CreateBookRequest, state: State) -> Book:
+    return state.store.create(body.request_text, body.age_range, body.art_style, body.narration)
+
+
+@router.get("/books")
+def list_books(state: State) -> list[Book]:
+    return state.store.list()
+
+
+@router.get("/books/{book_id}")
+def get_book(book_id: str, state: State) -> Book:
+    return _book(state, book_id)
+
+
+@router.post("/books/{book_id}/pages", status_code=202)
+def add_page(book_id: str, state: State, body: AddPageRequest | None = None) -> AddPageResponse:
+    """Queue the next page of the book. The page is saved as pending right away."""
+    narration = body.narration if body is not None else None
+    with _new_page_lock:
+        book = _book(state, book_id)
+        if narration is None:
+            narration = book.narration
+        index = max((p.index for p in book.pages), default=0) + 1
+        # Counted before the pending page is saved, so a PATCH never sees it without its job.
+        state.start_page_job(book_id, index)
+        try:
+            state.store.save_page(book_id, Page(index=index, narration=narration))
+        except BaseException:
+            state.end_page_job(book_id, index)
+            raise
+
+    def job(emit: EventFn) -> None:
+        try:
+            generate_page(
+                book_id,
+                index,
+                narration=narration,
+                store=state.store,
+                engines=state.engines,
+                on_event=emit,
+            )
+        finally:
+            state.end_page_job(book_id, index)
+
+    return AddPageResponse(job_id=state.jobs.submit(job), page_index=index)
+
+
+@router.patch("/books/{book_id}/pages/{index}")
+def edit_page(book_id: str, index: int, body: EditPageRequest, state: State) -> Page:
+    """Change the text and make its reading again. The picture and the audio stay.
+
+    409 while a job of the page is queued or running: the job would save its own
+    copy of the page over the edit. The saved status is not used for this, so a
+    page left "running" by a server that stopped can still be edited.
+    """
+    # Held until the page is saved, so no job of the page is submitted in between.
+    with state.page_lock:
+        if state.page_jobs[(book_id, index)] > 0:
+            raise HTTPException(status_code=409, detail="page is being generated")
+        book = _book(state, book_id)
+        page = _page(book, index)
+        result = generate_reading(body.text, dictionary_paths(state, book_id))
+        page.text = body.text
+        page.reading = result.reading
+        page.ruby = result.ruby
+        page.warnings = result.warnings
+        state.store.save_page(book_id, page)
+    return page
+
+
+@router.post("/books/{book_id}/pages/{index}/regenerate", status_code=202)
+def regenerate(book_id: str, index: int, body: RegenerateRequest, state: State) -> JobResponse:
+    _page(_book(state, book_id), index)
+    state.start_page_job(book_id, index)
+
+    def job(emit: EventFn) -> None:
+        try:
+            regenerate_page(
+                book_id, index, body.target, store=state.store, engines=state.engines, on_event=emit
+            )
+        finally:
+            state.end_page_job(book_id, index)
+
+    return JobResponse(job_id=state.jobs.submit(job))
+
+
+@router.get("/books/{book_id}/files/{name}")
+def get_file(book_id: str, name: str, state: State) -> FileResponse:
+    if not FILE_NAME_PATTERN.fullmatch(name):
+        raise HTTPException(status_code=404, detail="file not found")
+    path = state.store.book_dir(_book(state, book_id).id) / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="file not found")
+    # A page made again keeps its file names, so the browser must not reuse an old copy.
+    return FileResponse(path, headers={"Cache-Control": "no-cache"})
