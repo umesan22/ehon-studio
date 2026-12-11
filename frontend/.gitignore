@@ -25,3 +25,7 @@ dist-ssr
 
 # Storybook
 storybook-static
+
+# Types of the CSS modules, made by npm run typegen
+*.module.d.scss.ts
+*.module.d.scss.ts.map

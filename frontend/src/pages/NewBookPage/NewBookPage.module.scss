@@ -1,0 +1,87 @@
+@use '../../styles/mixins' as *;
+
+.newBook {
+  @include card;
+
+  max-inline-size: 600px;
+  margin-inline: auto;
+  padding: 28px;
+
+  h2 {
+    margin-block-end: 20px;
+    font-size: 1.4rem;
+  }
+
+  // The markup of BookForm is styled from here.
+  form {
+    display: grid;
+    gap: 18px;
+  }
+
+  form > div > label,
+  legend {
+    display: block;
+    margin-block-end: 4px;
+    padding: 0;
+    font-weight: 700;
+  }
+
+  // The two radios look like one framed field, the same as the selects above.
+  fieldset {
+    display: flex;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-inline-size: 0;
+  }
+
+  fieldset label {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 14px;
+    border: 2px solid var(--line);
+    background: var(--card);
+    cursor: pointer;
+
+    &:first-of-type {
+      border-start-start-radius: var(--radius);
+      border-end-start-radius: var(--radius);
+    }
+
+    &:last-of-type {
+      margin-inline-start: -2px;
+      border-start-end-radius: var(--radius);
+      border-end-end-radius: var(--radius);
+    }
+
+    &:has(input:checked) {
+      position: relative;
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-deep);
+      font-weight: 700;
+    }
+
+    &:has(input:focus-visible) {
+      outline: 3px solid var(--sun);
+      outline-offset: 2px;
+    }
+
+    input:focus-visible {
+      outline: none;
+    }
+  }
+
+  [role='alert'] {
+    @include error-text;
+  }
+
+  button[type='submit'] {
+    @include primary-button;
+
+    padding: 10px 24px;
+  }
+}

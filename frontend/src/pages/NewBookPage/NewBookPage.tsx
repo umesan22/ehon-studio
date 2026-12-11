@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router'
 import { addPage, createBook, deleteBook } from '../../api/books'
 import BookForm from '../../components/BookForm/BookForm'
 import type { CreateBookRequest } from '../../types'
+import styles from './NewBookPage.module.scss'
 
 function NewBookPage() {
   const navigate = useNavigate()
@@ -19,7 +20,7 @@ function NewBookPage() {
   }
 
   return (
-    <section>
+    <section className={styles.newBook}>
       <h2>新しい絵本</h2>
       <BookForm onSubmit={handleSubmit} />
     </section>

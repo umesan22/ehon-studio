@@ -1,0 +1,25 @@
+@mixin card {
+  border-radius: var(--radius-card);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+@mixin primary-button {
+  color: #fff;
+  border-color: var(--accent);
+  background: var(--accent);
+
+  &:hover:not(:disabled) {
+    border-color: var(--accent-deep);
+    background: var(--accent-deep);
+  }
+}
+
+@mixin error-text {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: #f8dcd8;
+  color: var(--danger);
+  font-weight: 700;
+}

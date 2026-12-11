@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Route, Routes, useParams } from 'react-router'
 import { getHealth } from './api/client'
+import styles from './App.module.scss'
 import NewBookPage from './pages/NewBookPage/NewBookPage'
 
 // Placeholder until the book screen is built (Task17 and later).
@@ -34,9 +35,15 @@ function App() {
   }, [])
 
   return (
-    <main>
-      <h1>えほんスタジオ</h1>
-      {status && <p>{STATUS_TEXT[status]}</p>}
+    <main className={styles.app}>
+      <header className={styles.header}>
+        <h1>えほんスタジオ</h1>
+        {status && (
+          <p className={styles.serverStatus} data-status={status}>
+            {STATUS_TEXT[status]}
+          </p>
+        )}
+      </header>
       <Routes>
         <Route path="/" element={<NewBookPage />} />
         <Route path="/books/:id" element={<BookPlaceholder />} />
