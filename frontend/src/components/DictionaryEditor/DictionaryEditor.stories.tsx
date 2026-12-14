@@ -4,8 +4,8 @@ import type { DictionaryEntry } from '../../types'
 import DictionaryEditor from './DictionaryEditor'
 
 const ENTRIES: DictionaryEntry[] = [
-  { surface: '健二', kana: 'けんじ', note: '主人公の名前' },
-  { surface: 'コン', kana: 'こん', note: 'こぎつね' },
+  { surface: '子狐', kana: 'こぎつね', note: 'お話に出てくる動物' },
+  { surface: 'コン', kana: 'こん', note: '子狐の名前' },
   { surface: '一日', kana: 'ついたち', note: '月のはじめの日' },
 ]
 

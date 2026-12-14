@@ -208,9 +208,9 @@ def test_parse_kanji_number_malformed(text: str) -> None:
 
 
 def test_number_in_sentence() -> None:
-    segments = convert_numbers([Segment("健二は120杯のラーメンを作った。")])
+    segments = convert_numbers([Segment("子狐は120杯のラーメンを作った。")])
     assert segments == [
-        Segment("健二は"),
+        Segment("子狐は"),
         Segment("120杯", "ひゃくにじゅっぱい", "number"),
         Segment("のラーメンを作った。"),
     ]

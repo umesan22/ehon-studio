@@ -18,31 +18,31 @@ def write_dictionary(path: Path, entries: list[dict[str, str]]) -> Path:
 
 
 @pytest.fixture
-def kenji_dict(tmp_path: Path) -> Path:
-    return write_dictionary(tmp_path / "book.json", [{"surface": "健二", "kana": "けんじ"}])
+def kogitsune_dict(tmp_path: Path) -> Path:
+    return write_dictionary(tmp_path / "book.json", [{"surface": "子狐", "kana": "こぎつね"}])
 
 
-def test_acceptance_example(kenji_dict: Path) -> None:
-    result = generate_reading("健二は120杯のラーメンを作った。", [kenji_dict])
-    assert result.reading == "けんじは ひゃくにじゅっぱいの ラーメンを つくった。"
+def test_acceptance_example(kogitsune_dict: Path) -> None:
+    result = generate_reading("子狐は120杯のラーメンを作った。", [kogitsune_dict])
+    assert result.reading == "こぎつねは ひゃくにじゅっぱいの ラーメンを つくった。"
     assert result.ruby[:2] == [
-        Ruby(surface="健二", kana="けんじ"),
+        Ruby(surface="子狐", kana="こぎつね"),
         Ruby(surface="120杯", kana="ひゃくにじゅっぱい"),
     ]
     assert result.warnings == []
 
 
 def test_without_dictionary_reads_with_analyzer() -> None:
-    result = generate_reading("健二は120杯のラーメンを作った。")
-    assert result.reading == "けんじは ひゃくにじゅっぱいの ラーメンを つくった。"
-    assert result.ruby[0] == Ruby(surface="健二", kana="けんじ")
+    result = generate_reading("子狐は120杯のラーメンを作った。")
+    assert result.reading == "こぎつねは ひゃくにじゅっぱいの ラーメンを つくった。"
+    assert result.ruby[0] == Ruby(surface="子狐", kana="こぎつね")
 
 
 @pytest.mark.parametrize(
     ("text", "reading"),
     [
         # Suffixes right after a dictionary word.
-        ("健二くんたちと健二君", "けんじくんたちと けんじくん"),
+        ("子狐くんたちと子狐君", "こぎつねくんたちと こぎつねくん"),
         # A suffix right after a number.
         ("120杯目のラーメン", "ひゃくにじゅっぱいめの ラーメン"),
         # A prefix right before a number.
@@ -52,8 +52,8 @@ def test_without_dictionary_reads_with_analyzer() -> None:
         ("3メートル", "さんメートル"),
     ],
 )
-def test_words_next_to_segments_keep_context(kenji_dict: Path, text: str, reading: str) -> None:
-    assert generate_reading(text, [kenji_dict]).reading == reading
+def test_words_next_to_segments_keep_context(kogitsune_dict: Path, text: str, reading: str) -> None:
+    assert generate_reading(text, [kogitsune_dict]).reading == reading
 
 
 @pytest.mark.parametrize(
@@ -102,10 +102,10 @@ def test_word_across_number_end_is_read_again(text: str, reading: str) -> None:
     assert generate_reading(text).reading == reading
 
 
-def test_later_dictionary_wins(tmp_path: Path, kenji_dict: Path) -> None:
-    other = write_dictionary(tmp_path / "other.json", [{"surface": "健二", "kana": "けんちゃん"}])
-    result = generate_reading("健二が来た。", [kenji_dict, other])
-    assert result.reading.startswith("けんちゃんが")
+def test_later_dictionary_wins(tmp_path: Path, kogitsune_dict: Path) -> None:
+    other = write_dictionary(tmp_path / "other.json", [{"surface": "子狐", "kana": "こんちゃん"}])
+    result = generate_reading("子狐が来た。", [kogitsune_dict, other])
+    assert result.reading.startswith("こんちゃんが")
 
 
 def test_text_is_normalized_first() -> None:
@@ -174,11 +174,11 @@ def test_generate_reading_from_many_threads() -> None:
 
     def run(_: int) -> str:
         barrier.wait(timeout=10)
-        return generate_reading("健二は120杯のラーメンを作った。").reading
+        return generate_reading("子狐は120杯のラーメンを作った。").reading
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         readings = list(pool.map(run, range(workers * 4)))
-    assert set(readings) == {"けんじは ひゃくにじゅっぱいの ラーメンを つくった。"}
+    assert set(readings) == {"こぎつねは ひゃくにじゅっぱいの ラーメンを つくった。"}
 
 
 def test_empty_text() -> None:
@@ -186,8 +186,8 @@ def test_empty_text() -> None:
 
 
 def test_analyze_keeps_segments_with_reading() -> None:
-    tokens = analyze([Segment("健二", "けんじ", "dict"), Segment("は走る")])
-    assert tokens[0] == Token("健二", "けんじ", "名詞")
+    tokens = analyze([Segment("子狐", "こぎつね", "dict"), Segment("は走る")])
+    assert tokens[0] == Token("子狐", "こぎつね", "名詞")
     assert [t.surface for t in tokens[1:]] == ["は", "走る"]
     assert tokens[2].kana == "はしる"
 
@@ -201,11 +201,11 @@ def test_to_hiragana() -> None:
     assert to_hiragana("ヴァイオリン・ラーメン") == "ゔぁいおりん・らーめん"
 
 
-def test_command_prints_json(kenji_dict: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    main(["健二は120杯のラーメンを作った。", "--dict", str(kenji_dict)])
+def test_command_prints_json(kogitsune_dict: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    main(["子狐は120杯のラーメンを作った。", "--dict", str(kogitsune_dict)])
     output = json.loads(capsys.readouterr().out)
-    assert output["reading"] == "けんじは ひゃくにじゅっぱいの ラーメンを つくった。"
-    assert output["ruby"][0] == {"surface": "健二", "kana": "けんじ"}
+    assert output["reading"] == "こぎつねは ひゃくにじゅっぱいの ラーメンを つくった。"
+    assert output["ruby"][0] == {"surface": "子狐", "kana": "こぎつね"}
     assert output["warnings"] == []
 
 

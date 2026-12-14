@@ -27,7 +27,7 @@ function fakeServer(entries: DictionaryEntry[], putStatus = 200): Call[] {
   return calls
 }
 
-function renderDialog(word = '健二', hasAudio = true) {
+function renderDialog(word = '子狐', hasAudio = true) {
   const onClose = vi.fn<() => void>()
   const onSaved = vi.fn<() => void>()
   render(<FixReadingDialog bookId="b1" word={word} hasAudio={hasAudio} onClose={onClose} onSaved={onSaved} />)
@@ -61,17 +61,17 @@ describe('FixReadingDialog', () => {
     renderDialog()
 
     expect(screen.getByRole('dialog', { name: '読みを直す' })).toBeDefined()
-    expect(input('表記').value).toBe('健二')
+    expect(input('表記').value).toBe('子狐')
     expect(input('読み').value).toBe('')
     expect(document.activeElement).toBe(input('読み'))
   })
 
   it('tells what is made again', () => {
-    renderDialog('健二', true)
+    renderDialog('子狐', true)
     expect(screen.getByText(/文字と読み上げを作り直します/)).toBeDefined()
     cleanup()
 
-    renderDialog('健二', false)
+    renderDialog('子狐', false)
     expect(screen.getByText(/、文字を作り直します/)).toBeDefined()
   })
 
@@ -80,46 +80,46 @@ describe('FixReadingDialog', () => {
     const calls = fakeServer([existing])
     const { onSaved } = renderDialog()
 
-    submit(' けんじ ')
+    submit(' こぎつね ')
 
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(calls).toEqual([
       { method: 'GET', url: DICTIONARY_URL, body: null },
-      { method: 'PUT', url: DICTIONARY_URL, body: [existing, { surface: '健二', kana: 'けんじ', note: '' }] },
+      { method: 'PUT', url: DICTIONARY_URL, body: [existing, { surface: '子狐', kana: 'こぎつね', note: '' }] },
     ])
   })
 
   it('overwrites the same surface and keeps its note', async () => {
     const calls = fakeServer([
-      { surface: '健二', kana: 'けんに', note: '主人公' },
+      { surface: '子狐', kana: 'こきつね', note: 'お話に出てくる動物' },
       { surface: '森', kana: 'もり', note: '' },
     ])
     const { onSaved } = renderDialog()
 
-    submit('ケンジ')
+    submit('コギツネ')
 
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
     expect(calls.at(-1)?.body).toEqual([
-      { surface: '健二', kana: 'ケンジ', note: '主人公' },
+      { surface: '子狐', kana: 'コギツネ', note: 'お話に出てくる動物' },
       { surface: '森', kana: 'もり', note: '' },
     ])
   })
 
   it('registers the surface as edited', async () => {
     const calls = fakeServer([])
-    const { onSaved } = renderDialog('健')
+    const { onSaved } = renderDialog('狐')
 
-    submit('けんじ', '健二')
+    submit('こぎつね', '子狐')
 
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1))
-    expect(calls.at(-1)?.body).toEqual([{ surface: '健二', kana: 'けんじ', note: '' }])
+    expect(calls.at(-1)?.body).toEqual([{ surface: '子狐', kana: 'こぎつね', note: '' }])
   })
 
   it('checks the reading before calling the server', () => {
     const calls = fakeServer([])
     const { onSaved } = renderDialog()
 
-    submit('kenji')
+    submit('kogitsune')
 
     expect(screen.getByRole('alert').textContent).toBe('読みはひらがなかカタカナで入力してください')
     expect(calls).toEqual([])
@@ -130,7 +130,7 @@ describe('FixReadingDialog', () => {
     const calls = fakeServer([])
     renderDialog()
 
-    submit('けんじ', '')
+    submit('こぎつね', '')
 
     expect(screen.getByRole('alert').textContent).toBe('表記を入力してください')
     expect(calls).toEqual([])
@@ -140,12 +140,12 @@ describe('FixReadingDialog', () => {
     fakeServer([], 500)
     const { onSaved, onClose } = renderDialog()
 
-    submit('けんじ')
+    submit('こぎつね')
 
     expect((await screen.findByRole('alert')).textContent).toBe(
       '辞書に登録できませんでした。サーバーの状態を確かめてください',
     )
-    expect(input('読み').value).toBe('けんじ')
+    expect(input('読み').value).toBe('こぎつね')
     expect((screen.getByRole('button', { name: '保存して作り直す' }) as HTMLButtonElement).disabled).toBe(false)
     expect(onSaved).not.toHaveBeenCalled()
     expect(onClose).not.toHaveBeenCalled()
@@ -189,10 +189,10 @@ describe('FixReadingDialog', () => {
     // Removes the dialog as PageView does.
     const onClose = vi.fn<() => void>(() => unmount())
     const { unmount } = render(
-      <FixReadingDialog bookId="b1" word="健二" hasAudio onClose={onClose} onSaved={onSaved} />,
+      <FixReadingDialog bookId="b1" word="子狐" hasAudio onClose={onClose} onSaved={onSaved} />,
     )
 
-    submit('けんじ')
+    submit('こぎつね')
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
     fireEvent(screen.getByRole('dialog'), new Event('close'))
     expect(onClose).toHaveBeenCalledTimes(1)

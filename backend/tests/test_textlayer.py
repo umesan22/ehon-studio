@@ -22,20 +22,20 @@ from ehon.textlayer.layout import (
 )
 from ehon.textlayer.render import RUBY_FONT_PATH, TEXT_FONT_PATH, measure_text, render_text_layer
 
-SHORT_TEXT = "むかしむかし、ある山のおくに、健二という小さなきつねが住んでいました。"
+SHORT_TEXT = "むかしむかし、ある山のおくに、小さな子狐が住んでいました。"
 SHORT_RUBY = [
     Ruby(surface="山", kana="やま"),
-    Ruby(surface="健二", kana="けんじ"),
     Ruby(surface="小さな", kana="ちいさな"),
+    Ruby(surface="子狐", kana="こぎつね"),
     Ruby(surface="住ん", kana="すん"),
 ]
 LONG_TEXT = (
-    "むかしむかし、ある山のおくに、健二という小さなきつねが住んでいました。"
-    "健二は毎朝、森の泉まで水をくみに行きます。ある日、泉のそばで、羽をけがした"
-    "青い鳥を見つけました。健二はそっと鳥をだきあげ、家までつれて帰りました。"
-    "それから三日のあいだ、健二は木の実をあつめ、鳥にたべさせました。四日目の朝、"
+    "むかしむかし、ある山のおくに、小さな子狐が住んでいました。"
+    "子狐は毎朝、森の泉まで水をくみに行きます。ある日、泉のそばで、羽をけがした"
+    "青い鳥を見つけました。子狐はそっと鳥をだきあげ、家までつれて帰りました。"
+    "それから三日のあいだ、子狐は木の実をあつめ、鳥にたべさせました。四日目の朝、"
     "鳥は元気になって空へとびたち、くるりと一回まわって、ありがとうと歌いました。"
-    "健二はいつまでも手をふって、鳥を見おくりました。"
+    "子狐はいつまでも手をふって、鳥を見おくりました。"
 )
 
 
@@ -235,11 +235,11 @@ def test_punctuation_never_starts_a_line() -> None:
 
 
 def test_word_with_ruby_is_not_split() -> None:
-    text = "あいうえお健二かきくけこ"
-    spans = [RubySpan(start=5, end=7, kana="けんじ")]
+    text = "あいうえお子狐かきくけこ"
+    spans = [RubySpan(start=5, end=7, kana="こぎつね")]
     lines = break_lines(text, spans, 6, lambda s: float(len(s)))
     assert len(lines) > 1
-    # 健二 (text[5:7]) sits whole in exactly one line.
+    # 子狐 (text[5:7]) sits whole in exactly one line.
     assert sum(1 for line in lines if line.start <= 5 and line.end >= 7) == 1
     assert "".join(text[line.start : line.end] for line in lines) == text
 
@@ -301,7 +301,7 @@ def test_refuses_to_overwrite_source(tmp_path: Path) -> None:
 def test_command_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     source = make_image(tmp_path / "in.png", (512, 512))
     out = tmp_path / "out.png"
-    main([str(source), "健二は山へ行きました。", "--ruby", "--out", str(out)])
+    main([str(source), "子狐は山へ行きました。", "--ruby", "--out", str(out)])
     assert capsys.readouterr().out.strip() == str(out)
     with Image.open(out) as image:
         assert image.size == (512, 512)

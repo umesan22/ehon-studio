@@ -42,7 +42,7 @@ describe('App', () => {
   it('opens the dictionary from the menu', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) =>
       String(input).endsWith('/dictionary')
-        ? new Response(JSON.stringify([{ surface: '健二', kana: 'けんじ', note: '' }]), { status: 200 })
+        ? new Response(JSON.stringify([{ surface: '子狐', kana: 'こぎつね', note: '' }]), { status: 200 })
         : new Response(JSON.stringify({ status: 'ok', version: '0.1.0' }), { status: 200 }),
     )
     vi.stubGlobal('fetch', fetchMock)
@@ -56,7 +56,7 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('link', { name: '読み方辞書' }))
 
     expect(await screen.findByRole('heading', { name: '読み方辞書' })).toBeDefined()
-    expect(await screen.findByText('けんじ')).toBeDefined()
+    expect(await screen.findByText('こぎつね')).toBeDefined()
     expect(fetchMock).toHaveBeenCalledWith(`${API_BASE}/dictionary`)
   })
 })
