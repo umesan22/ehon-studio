@@ -7,7 +7,7 @@ function setFetch(value: unknown): void {
 }
 
 const ENTRIES: DictionaryEntry[] = [
-  { surface: '健二', kana: 'けんじ', note: '主人公の名前' },
+  { surface: '子狐', kana: 'こぎつね', note: 'お話に出てくる動物' },
   { surface: '一日', kana: 'ついたち', note: '月のはじめの日' },
 ]
 

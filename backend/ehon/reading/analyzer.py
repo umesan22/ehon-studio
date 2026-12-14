@@ -111,7 +111,7 @@ def analyze(segments: list[Segment]) -> list[Token]:
     """Split segments into tokens. Segments that already have a reading stay whole.
 
     The whole text is analyzed at once, so words next to a dictionary word or a number
-    keep their context (健二君 reads くん, not きみ).
+    keep their context (子狐君 reads くん, not きみ).
     """
     text = "".join(segment.surface for segment in segments)
     morphemes: list[Morpheme] = []

@@ -197,14 +197,14 @@ def test_edit_page_makes_the_reading_again_but_not_the_files(
 def test_edit_page_uses_the_books_dictionary_over_the_apps(client: TestClient) -> None:
     book = create_book(client)
     make_page(client, book["id"])
-    app_entry = {"surface": "健二", "kana": "けんいち", "note": ""}
-    book_entry = {"surface": "健二", "kana": "けんじ", "note": "主人公"}
+    app_entry = {"surface": "子狐", "kana": "こきつね", "note": ""}
+    book_entry = {"surface": "子狐", "kana": "こぎつね", "note": "お話に出てくる動物"}
     assert client.put("/dictionary", json=[app_entry]).status_code == 200
     assert client.put(f"/books/{book['id']}/dictionary", json=[book_entry]).status_code == 200
 
-    page = client.patch(f"/books/{book['id']}/pages/1", json={"text": "健二が走る。"}).json()
-    assert "けんじ" in page["reading"]
-    assert "けんいち" not in page["reading"]
+    page = client.patch(f"/books/{book['id']}/pages/1", json={"text": "子狐が走る。"}).json()
+    assert "こぎつね" in page["reading"]
+    assert "こきつね" not in page["reading"]
 
 
 def block_jobs(client: TestClient) -> threading.Event:
@@ -433,14 +433,14 @@ def test_reading_preview(client: TestClient) -> None:
 
 
 def test_reading_preview_uses_the_apps_dictionary(client: TestClient) -> None:
-    client.put("/dictionary", json=[{"surface": "健二", "kana": "たけじ", "note": ""}])
-    result = client.post("/reading/preview", json={"text": "健二が走る。"}).json()
-    assert "たけじ" in result["reading"]
+    client.put("/dictionary", json=[{"surface": "子狐", "kana": "こきつね", "note": ""}])
+    result = client.post("/reading/preview", json={"text": "子狐が走る。"}).json()
+    assert "こきつね" in result["reading"]
 
 
 def test_app_dictionary_is_saved_to_data(client: TestClient, data_dir: Path) -> None:
     assert client.get("/dictionary").json() == []
-    entries = [{"surface": "健二", "kana": "けんじ", "note": "主人公"}]
+    entries = [{"surface": "子狐", "kana": "こぎつね", "note": "お話に出てくる動物"}]
     assert client.put("/dictionary", json=entries).json() == entries
     assert client.get("/dictionary").json() == entries
     saved = json.loads((data_dir / "dictionary.json").read_text(encoding="utf-8"))

@@ -17,23 +17,23 @@ def test_longer_word_wins(tmp_path: Path) -> None:
     path = write_dict(
         tmp_path / "d.json",
         [
-            {"surface": "健二", "kana": "けんじ", "note": ""},
-            {"surface": "健二郎", "kana": "けんじろう", "note": ""},
+            {"surface": "子狐", "kana": "こぎつね", "note": ""},
+            {"surface": "子狐丸", "kana": "こぎつねまる", "note": ""},
         ],
     )
-    segments = UserDictionary.load([path]).apply("健二郎と健二")
+    segments = UserDictionary.load([path]).apply("子狐丸と子狐")
     assert segments == [
-        Segment("健二郎", "けんじろう", "dict"),
+        Segment("子狐丸", "こぎつねまる", "dict"),
         Segment("と"),
-        Segment("健二", "けんじ", "dict"),
+        Segment("子狐", "こぎつね", "dict"),
     ]
 
 
 def test_unmatched_text_stays_undecided(tmp_path: Path) -> None:
-    path = write_dict(tmp_path / "d.json", [{"surface": "健二", "kana": "けんじ", "note": ""}])
-    segments = UserDictionary.load([path]).apply("健二は120杯のラーメンを作った。")
+    path = write_dict(tmp_path / "d.json", [{"surface": "子狐", "kana": "こぎつね", "note": ""}])
+    segments = UserDictionary.load([path]).apply("子狐は120杯のラーメンを作った。")
     assert segments == [
-        Segment("健二", "けんじ", "dict"),
+        Segment("子狐", "こぎつね", "dict"),
         Segment("は120杯のラーメンを作った。", None, None),
     ]
 
@@ -66,10 +66,10 @@ def test_surface_is_normalized_on_load(tmp_path: Path) -> None:
 def test_repeated_and_adjacent_words(tmp_path: Path) -> None:
     path = write_dict(
         tmp_path / "d.json",
-        [{"surface": "健二", "kana": "けんじ"}, {"surface": "ぽんた", "kana": "ぽんた"}],
+        [{"surface": "子狐", "kana": "こぎつね"}, {"surface": "ぽんた", "kana": "ぽんた"}],
     )
-    segments = UserDictionary.load([path]).apply("健二健二ぽんた")
-    assert [s.surface for s in segments] == ["健二", "健二", "ぽんた"]
+    segments = UserDictionary.load([path]).apply("子狐子狐ぽんた")
+    assert [s.surface for s in segments] == ["子狐", "子狐", "ぽんた"]
     assert all(s.source == "dict" for s in segments)
 
 
@@ -82,9 +82,9 @@ def test_empty_text_and_empty_dictionary() -> None:
     "entries",
     [
         [{"surface": "", "kana": "から"}],
-        [{"surface": "健二", "kana": " "}],
-        [{"surface": "健二"}],
-        {"surface": "健二", "kana": "けんじ"},
+        [{"surface": "子狐", "kana": " "}],
+        [{"surface": "子狐"}],
+        {"surface": "子狐", "kana": "こぎつね"},
     ],
 )
 def test_invalid_file_is_rejected(tmp_path: Path, entries: Any) -> None:
@@ -99,8 +99,8 @@ def test_default_dictionary_loads() -> None:
 
 
 def test_kana_surrounding_spaces_are_dropped(tmp_path: Path) -> None:
-    path = write_dict(tmp_path / "d.json", [{"surface": "健二", "kana": " けんじ \n"}])
-    assert UserDictionary.load([path]).apply("健二") == [Segment("健二", "けんじ", "dict")]
+    path = write_dict(tmp_path / "d.json", [{"surface": "子狐", "kana": " こぎつね \n"}])
+    assert UserDictionary.load([path]).apply("子狐") == [Segment("子狐", "こぎつね", "dict")]
 
 
 def test_same_surface_after_normalize_later_line_wins(tmp_path: Path) -> None:

@@ -36,9 +36,9 @@ function EntryFields({
   onChange: (entry: DictionaryEntry) => void
 }) {
   const fields: { key: keyof DictionaryEntry; label: string; placeholder: string }[] = [
-    { key: 'surface', label: '表記', placeholder: '健二' },
-    { key: 'kana', label: '読み', placeholder: 'けんじ' },
-    { key: 'note', label: 'メモ', placeholder: '主人公の名前' },
+    { key: 'surface', label: '表記', placeholder: '子狐' },
+    { key: 'kana', label: '読み', placeholder: 'こぎつね' },
+    { key: 'note', label: 'メモ', placeholder: 'お話に出てくる動物' },
   ]
   return (
     <>

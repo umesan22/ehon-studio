@@ -19,10 +19,10 @@ def store(tmp_path: Path) -> BookStore:
 def sample_page(index: int = 1) -> Page:
     return Page(
         index=index,
-        text="健二は120杯のラーメンを作った。",
-        reading="けんじは ひゃくにじゅっぱいの ラーメンを つくった。",
+        text="子狐は120杯のラーメンを作った。",
+        reading="こぎつねは ひゃくにじゅっぱいの ラーメンを つくった。",
         ruby=[
-            Ruby(surface="健二", kana="けんじ"),
+            Ruby(surface="子狐", kana="こぎつね"),
             Ruby(surface="120杯", kana="ひゃくにじゅっぱい"),
         ],
         warnings=["今日: きょう（候補: きょう、こんにち）"],
@@ -80,7 +80,7 @@ def test_create_writes_book_json(store: BookStore, tmp_path: Path) -> None:
 def test_create_save_get_round_trip(store: BookStore, tmp_path: Path) -> None:
     book = store.create("ラーメン屋の話")
     book.character_sheet = "白いはちまきの料理人"
-    book.synopsis = "健二がラーメンを作る"
+    book.synopsis = "子狐がラーメンを作る"
     book.reference_image = "reference.png"
     store.save_book(book)
     for index in (1, 2):

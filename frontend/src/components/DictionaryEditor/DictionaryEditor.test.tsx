@@ -4,7 +4,7 @@ import type { DictionaryEntry } from '../../types'
 import DictionaryEditor from './DictionaryEditor'
 
 const ENTRIES: DictionaryEntry[] = [
-  { surface: '健二', kana: 'けんじ', note: '主人公' },
+  { surface: '子狐', kana: 'こぎつね', note: 'お話に出てくる動物' },
   { surface: '森', kana: 'もり', note: '' },
 ]
 
@@ -39,7 +39,7 @@ describe('DictionaryEditor', () => {
     renderEditor()
 
     const items = within(screen.getByRole('list', { name: '登録したことば' })).getAllByRole('listitem')
-    expect(items.map((item) => item.textContent)).toEqual(['健二けんじ主人公編集削除', '森もり編集削除'])
+    expect(items.map((item) => item.textContent)).toEqual(['子狐こぎつねお話に出てくる動物編集削除', '森もり編集削除'])
   })
 
   it('says so when nothing is registered', () => {
@@ -58,7 +58,7 @@ describe('DictionaryEditor', () => {
     expect(onSave).toHaveBeenCalledWith([...ENTRIES, { surface: '太郎', kana: 'たろう', note: 'ともだち' }])
   })
 
-  it.each(['けんじ', 'ケンジ', 'ケーキ', 'りゅうのすけ', 'ヴァイオリン'])('accepts the reading %s', async (kana) => {
+  it.each(['こぎつね', 'コギツネ', 'ケーキ', 'りゅうのすけ', 'ヴァイオリン'])('accepts the reading %s', async (kana) => {
     const onSave = renderEditor([])
 
     fill(addForm(), { surface: '語', kana })
@@ -68,10 +68,10 @@ describe('DictionaryEditor', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it.each(['', 'kenji', '健二', 'けん じ', 'けんじ1', 'ｹﾝｼﾞ', 'けんじ〜'])('rejects the reading "%s"', (kana) => {
+  it.each(['', 'kogitsune', '子狐', 'こぎ つね', 'こぎつね1', 'ｺｷﾞﾂﾈ', 'こぎつね〜'])('rejects the reading "%s"', (kana) => {
     const onSave = renderEditor()
 
-    fill(addForm(), { surface: '健二', kana })
+    fill(addForm(), { surface: '子狐', kana })
     fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
 
     expect(screen.getByRole('alert').textContent).toBe('読みはひらがなかカタカナで入力してください')
@@ -82,7 +82,7 @@ describe('DictionaryEditor', () => {
   it('asks for the surface', () => {
     const onSave = renderEditor()
 
-    fill(addForm(), { surface: '  ', kana: 'けんじ' })
+    fill(addForm(), { surface: '  ', kana: 'こぎつね' })
     fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
 
     expect(screen.getByRole('alert').textContent).toBe('表記を入力してください')
@@ -92,42 +92,42 @@ describe('DictionaryEditor', () => {
   it('overwrites the entry with the same surface in its place', async () => {
     const onSave = renderEditor()
 
-    fill(addForm(), { surface: '健二', kana: 'ケンジ', note: '' })
+    fill(addForm(), { surface: '子狐', kana: 'コギツネ', note: '' })
     fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
 
     await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    expect(onSave).toHaveBeenCalledWith([{ surface: '健二', kana: 'ケンジ', note: '' }, ENTRIES[1]])
+    expect(onSave).toHaveBeenCalledWith([{ surface: '子狐', kana: 'コギツネ', note: '' }, ENTRIES[1]])
   })
 
   it('edits an entry', async () => {
     const onSave = renderEditor()
 
-    fireEvent.click(screen.getByRole('button', { name: '「健二」を編集' }))
-    const form = screen.getByRole('form', { name: '「健二」を編集' })
-    expect(input(form, '読み').value).toBe('けんじ')
-    fill(form, { kana: 'けんじくん', note: '' })
+    fireEvent.click(screen.getByRole('button', { name: '「子狐」を編集' }))
+    const form = screen.getByRole('form', { name: '「子狐」を編集' })
+    expect(input(form, '読み').value).toBe('こぎつね')
+    fill(form, { kana: 'こぎつねくん', note: '' })
     fireEvent.click(within(form).getByRole('button', { name: '保存' }))
 
-    await vi.waitFor(() => expect(screen.queryByRole('form', { name: '「健二」を編集' })).toBeNull())
-    expect(onSave).toHaveBeenCalledWith([{ surface: '健二', kana: 'けんじくん', note: '' }, ENTRIES[1]])
+    await vi.waitFor(() => expect(screen.queryByRole('form', { name: '「子狐」を編集' })).toBeNull())
+    expect(onSave).toHaveBeenCalledWith([{ surface: '子狐', kana: 'こぎつねくん', note: '' }, ENTRIES[1]])
   })
 
   it('overwrites another entry when the edit takes its surface', async () => {
     const onSave = renderEditor()
 
-    fireEvent.click(screen.getByRole('button', { name: '「健二」を編集' }))
-    fill(screen.getByRole('form', { name: '「健二」を編集' }), { surface: '森', kana: 'しん' })
+    fireEvent.click(screen.getByRole('button', { name: '「子狐」を編集' }))
+    fill(screen.getByRole('form', { name: '「子狐」を編集' }), { surface: '森', kana: 'しん' })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
     await vi.waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
-    expect(onSave).toHaveBeenCalledWith([{ surface: '森', kana: 'しん', note: '主人公' }])
+    expect(onSave).toHaveBeenCalledWith([{ surface: '森', kana: 'しん', note: 'お話に出てくる動物' }])
   })
 
   it('checks the reading of an edit', () => {
     const onSave = renderEditor()
 
-    fireEvent.click(screen.getByRole('button', { name: '「健二」を編集' }))
-    fill(screen.getByRole('form', { name: '「健二」を編集' }), { kana: 'kenji' })
+    fireEvent.click(screen.getByRole('button', { name: '「子狐」を編集' }))
+    fill(screen.getByRole('form', { name: '「子狐」を編集' }), { kana: 'kogitsune' })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
     expect(screen.getByRole('alert').textContent).toBe('読みはひらがなかカタカナで入力してください')
@@ -137,8 +137,8 @@ describe('DictionaryEditor', () => {
   it('clears the error when an edit is cancelled', () => {
     renderEditor()
 
-    fireEvent.click(screen.getByRole('button', { name: '「健二」を編集' }))
-    fill(screen.getByRole('form', { name: '「健二」を編集' }), { kana: 'kenji' })
+    fireEvent.click(screen.getByRole('button', { name: '「子狐」を編集' }))
+    fill(screen.getByRole('form', { name: '「子狐」を編集' }), { kana: 'kogitsune' })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(screen.getByRole('alert')).toBeDefined()
 
@@ -150,17 +150,17 @@ describe('DictionaryEditor', () => {
   it('cancels an edit', () => {
     const onSave = renderEditor()
 
-    fireEvent.click(screen.getByRole('button', { name: '「健二」を編集' }))
+    fireEvent.click(screen.getByRole('button', { name: '「子狐」を編集' }))
     fireEvent.click(screen.getByRole('button', { name: 'やめる' }))
 
-    expect(screen.queryByRole('form', { name: '「健二」を編集' })).toBeNull()
+    expect(screen.queryByRole('form', { name: '「子狐」を編集' })).toBeNull()
     expect(onSave).not.toHaveBeenCalled()
   })
 
   it('deletes an entry', async () => {
     const onSave = renderEditor()
 
-    fireEvent.click(screen.getByRole('button', { name: '「健二」を削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '「子狐」を削除' }))
 
     await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith([ENTRIES[1]]))
   })

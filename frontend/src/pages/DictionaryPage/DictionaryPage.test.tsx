@@ -7,7 +7,7 @@ import DictionaryPage from './DictionaryPage'
 const DICTIONARY_URL = `${API_BASE}/dictionary`
 
 const ENTRIES: DictionaryEntry[] = [
-  { surface: '健二', kana: 'けんじ', note: '' },
+  { surface: '子狐', kana: 'こぎつね', note: '' },
   { surface: '森', kana: 'もり', note: '' },
 ]
 
@@ -59,15 +59,15 @@ describe('DictionaryPage', () => {
     render(<DictionaryPage />)
     await list()
 
-    fireEvent.change(within(addForm()).getByLabelText('表記'), { target: { value: '健二' } })
-    fireEvent.change(within(addForm()).getByLabelText('読み'), { target: { value: 'ケンジ' } })
+    fireEvent.change(within(addForm()).getByLabelText('表記'), { target: { value: '子狐' } })
+    fireEvent.change(within(addForm()).getByLabelText('読み'), { target: { value: 'コギツネ' } })
     fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
 
-    await vi.waitFor(() => expect(screen.getByText('ケンジ')).toBeDefined())
+    await vi.waitFor(() => expect(screen.getByText('コギツネ')).toBeDefined())
     expect(calls.at(-1)).toEqual({
       method: 'PUT',
       url: DICTIONARY_URL,
-      body: [{ surface: '健二', kana: 'ケンジ', note: '' }, ENTRIES[1]],
+      body: [{ surface: '子狐', kana: 'コギツネ', note: '' }, ENTRIES[1]],
     })
     expect(within(await list()).getAllByRole('listitem')).toHaveLength(2)
   })
@@ -77,9 +77,9 @@ describe('DictionaryPage', () => {
     render(<DictionaryPage />)
     await list()
 
-    fireEvent.click(screen.getByRole('button', { name: '「健二」を削除' }))
+    fireEvent.click(screen.getByRole('button', { name: '「子狐」を削除' }))
 
-    await vi.waitFor(() => expect(screen.queryByText('健二')).toBeNull())
+    await vi.waitFor(() => expect(screen.queryByText('子狐')).toBeNull())
     expect(calls.at(-1)).toEqual({ method: 'PUT', url: DICTIONARY_URL, body: [ENTRIES[1]] })
   })
 
