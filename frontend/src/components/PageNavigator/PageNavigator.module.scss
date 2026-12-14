@@ -1,0 +1,42 @@
+@use '../../styles/mixins' as *;
+
+.navigator {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 20px;
+}
+
+.moves {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.count {
+  margin: 0;
+  min-inline-size: 4.5em;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.add {
+  @include primary-button;
+}
+
+.note {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.error {
+  @include error-text;
+
+  flex-basis: 100%;
+  text-align: center;
+}

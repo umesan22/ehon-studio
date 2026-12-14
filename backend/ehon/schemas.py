@@ -48,6 +48,7 @@ class Book(BaseModel):
     age_range: AgeRange = "3-5"
     art_style: ArtStyle = "watercolor"
     narration: bool = True
+    title: str = ""
     character_sheet: str = ""
     synopsis: str = ""
     reference_image: str | None = None

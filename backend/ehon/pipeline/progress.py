@@ -2,6 +2,7 @@
 
 The overall percent is the sum of each stage's share times its own percent.
 It never goes back, even when a stage starts again after a failure.
+The "plan" stage runs only before the first page of a book and takes PLAN_SHARE.
 """
 
 from collections.abc import Callable, Sequence
@@ -11,13 +12,25 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-Stage = Literal["story", "reading", "image", "textlayer", "tts"]
+Stage = Literal["plan", "story", "reading", "image", "textlayer", "tts"]
 # "download" is sent only by model download jobs, never by a page.
 EventStage = Literal[
-    "story", "reading", "image", "textlayer", "tts", "loading", "download", "done", "failed"
+    "plan",
+    "story",
+    "reading",
+    "image",
+    "textlayer",
+    "tts",
+    "loading",
+    "download",
+    "done",
+    "failed",
 ]
 
+# The stages of every page. "plan" comes before them only when the book is not planned yet.
 STAGES: tuple[Stage, ...] = ("story", "reading", "image", "textlayer", "tts")
+PLAN_STAGE: Stage = "plan"
+PLAN_SHARE = 15
 STAGE_WEIGHTS: dict[Stage, int] = {
     "story": 10,
     "reading": 5,
@@ -26,6 +39,7 @@ STAGE_WEIGHTS: dict[Stage, int] = {
     "tts": 25,
 }
 STAGE_LABELS: dict[Stage, str] = {
+    "plan": "主人公を考えています",
     "story": "おはなしを考えています",
     "reading": "読み方を確認しています",
     "image": "絵を描いています",
@@ -33,6 +47,7 @@ STAGE_LABELS: dict[Stage, str] = {
     "tts": "読み上げを録音しています",
 }
 # Stages that load a model. Loading has no progress, so only the label is shown.
+# "plan" has none: it is shown with its own label while its models load.
 LOADING_LABELS: dict[Stage, str] = {
     "story": "おはなしのモデルを準備しています",
     "image": "絵のモデルを準備しています",
@@ -56,11 +71,20 @@ EventFn = Callable[[ProgressEvent], None]
 
 
 def stage_shares(stages: Sequence[Stage]) -> dict[Stage, Fraction]:
-    """Share of each stage in the whole, keeping the ratio of STAGE_WEIGHTS and summing to 100."""
-    total = sum(STAGE_WEIGHTS[stage] for stage in stages)
+    """Share of each stage in the whole, summing to 100.
+
+    "plan" takes PLAN_SHARE. The other stages share the rest in the ratio of
+    STAGE_WEIGHTS.
+    """
+    planned = PLAN_STAGE in stages
+    rest = Fraction(100 - PLAN_SHARE if planned else 100)
+    total = sum(STAGE_WEIGHTS[stage] for stage in stages if stage != PLAN_STAGE)
     if total == 0:
-        raise ValueError("no stage to run")
-    return {stage: Fraction(STAGE_WEIGHTS[stage] * 100, total) for stage in stages}
+        raise ValueError("no stage to run besides plan")
+    return {
+        stage: Fraction(PLAN_SHARE) if stage == PLAN_STAGE else rest * STAGE_WEIGHTS[stage] / total
+        for stage in stages
+    }
 
 
 def _percent(done: int, total: int) -> Fraction:

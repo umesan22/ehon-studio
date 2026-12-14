@@ -10,6 +10,7 @@ from pydantic import BaseModel, StringConstraints
 
 from ehon.api import AppState, get_state
 from ehon.api.routes_reading import dictionary_paths
+from ehon.pipeline.book import MAX_PAGES
 from ehon.pipeline.page import RegenerateTarget, generate_page, regenerate_page
 from ehon.pipeline.progress import EventFn
 from ehon.reading.pipeline import generate_reading
@@ -100,10 +101,15 @@ def delete_book(book_id: str, state: State) -> Response:
 
 @router.post("/books/{book_id}/pages", status_code=202)
 def add_page(book_id: str, state: State, body: AddPageRequest | None = None) -> AddPageResponse:
-    """Queue the next page of the book. The page is saved as pending right away."""
+    """Queue the next page of the book. The page is saved as pending right away.
+
+    409 when the book already has MAX_PAGES pages.
+    """
     narration = body.narration if body is not None else None
     with _new_page_lock:
         book = _book(state, book_id)
+        if len(book.pages) >= MAX_PAGES:
+            raise HTTPException(status_code=409, detail=f"a book has at most {MAX_PAGES} pages")
         if narration is None:
             narration = book.narration
         index = max((p.index for p in book.pages), default=0) + 1

@@ -67,15 +67,23 @@ def page_system_prompt(age_range: AgeRange) -> str:
 
 
 def page_user_prompt(book: Book, page_index: int) -> str:
-    """User message for writing page ``page_index`` of ``book``."""
+    """User message for writing page ``page_index`` of ``book``.
+
+    The text of the pages of ``book`` before ``page_index`` is given too, so the
+    story goes on from them.
+    """
     rule = AGE_RULES[book.age_range]
     character = book.character_sheet or "なし（自由に決めてよい）"
     synopsis = book.synopsis or "なし"
+    earlier = [p for p in book.pages if p.index < page_index and p.text]
+    story_so_far = "\n".join(f"{p.index}ページ目: {p.text}" for p in earlier) or "なし"
     return f"""テーマ: {book.request_text}
 対象年齢: {rule.label}
 主人公: {character}
 絵本のあらすじ:
 {synopsis}
+これまでのページの本文:
+{story_so_far}
 書くページ: {page_index}ページ目"""
 
 

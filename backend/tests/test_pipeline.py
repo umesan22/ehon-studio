@@ -8,8 +8,8 @@ from ehon.models.factory import Engines
 from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
 from ehon.pipeline.page import StageError, generate_page, page_seed, regenerate_page
 from ehon.pipeline.progress import ProgressEvent, ProgressTracker, stage_shares
-from ehon.schemas import ArtStyle
-from ehon.storage.books import BookStore
+from ehon.schemas import ArtStyle, Book
+from ehon.storage.books import REFERENCE_IMAGE, BookStore
 
 
 class FlakyImageEngine(FakeImageEngine):
@@ -64,6 +64,14 @@ def make_engines(image: FakeImageEngine | None = None, tts: FakeTTSEngine | None
     )
 
 
+def create_planned_book(store: BookStore) -> Book:
+    """A book that already has its reference picture, so its pages have no plan stage."""
+    book = store.create("キツネの えほん")
+    book.reference_image = REFERENCE_IMAGE
+    store.save_book(book)
+    return book
+
+
 def assert_never_decreases(events: list[ProgressEvent]) -> None:
     overall = [event.overall_percent for event in events]
     assert overall == sorted(overall), overall
@@ -77,7 +85,14 @@ def test_generate_page_writes_every_file(tmp_path: Path) -> None:
     page = generate_page(book.id, 1, store=store, engines=make_engines(), on_event=events.append)
 
     folder = store.book_dir(book.id)
-    for name in ("book.json", "page_001.json", "page_001.png", "page_001_text.png", "page_001.wav"):
+    for name in (
+        "book.json",
+        "reference.png",
+        "page_001.json",
+        "page_001.png",
+        "page_001_text.png",
+        "page_001.wav",
+    ):
         assert (folder / name).is_file(), name
     assert page.status == "done"
     assert page.failed_stage is None
@@ -92,7 +107,7 @@ def test_generate_page_writes_every_file(tmp_path: Path) -> None:
     assert saved.pages == [page]
 
     stages = [event.stage for event in events if event.stage not in ("loading", "done")]
-    assert list(dict.fromkeys(stages)) == ["story", "reading", "image", "textlayer", "tts"]
+    assert list(dict.fromkeys(stages)) == ["plan", "story", "reading", "image", "textlayer", "tts"]
     assert events[-1].stage == "done"
     assert events[-1].overall_percent == 100
     assert_never_decreases(events)
@@ -192,7 +207,7 @@ def test_image_model_loading_is_reported_before_the_steps(tmp_path: Path) -> Non
 
 def test_overall_percent_never_decreases_across_a_retry(tmp_path: Path) -> None:
     store = BookStore(tmp_path)
-    book = store.create("キツネの えほん")
+    book = create_planned_book(store)
     events: list[ProgressEvent] = []
 
     generate_page(
@@ -213,7 +228,7 @@ def test_overall_percent_never_decreases_across_a_retry(tmp_path: Path) -> None:
 
 def test_image_stage_succeeds_after_one_failure(tmp_path: Path) -> None:
     store = BookStore(tmp_path)
-    book = store.create("キツネの えほん")
+    book = create_planned_book(store)
     image = FlakyImageEngine(failures=1)
 
     page = generate_page(book.id, 1, store=store, engines=make_engines(image=image))
@@ -225,7 +240,7 @@ def test_image_stage_succeeds_after_one_failure(tmp_path: Path) -> None:
 
 def test_image_stage_fails_after_two_failures(tmp_path: Path) -> None:
     store = BookStore(tmp_path)
-    book = store.create("キツネの えほん")
+    book = create_planned_book(store)
     image = FlakyImageEngine(failures=2)
     tts = CountingTTSEngine()
     events: list[ProgressEvent] = []
@@ -419,7 +434,9 @@ def test_generate_command(
     assert folder.parent == tmp_path / "books"
     for name in ("book.json", "page_001.json", "page_001.png", "page_001_text.png", "page_001.wav"):
         assert (folder / name).is_file(), name
-    assert "絵を描いています 56%" in progress
+    # The plan stage takes 15, so image starts at 27.75 and its second step ends at 51.
+    assert "主人公を考えています 15%" in progress
+    assert "絵を描いています 51%" in progress
     assert progress[-1] == "できあがりました 100%"
 
 

@@ -4,6 +4,7 @@ import { useJobEvents } from '../../hooks/useJobEvents'
 import type { RegenerateTarget } from '../../types'
 
 const FAILED_STAGE_NAMES: Record<string, string> = {
+  plan: '主人公作り',
   story: 'おはなし作り',
   reading: '読み方の確認',
   image: '絵を描くところ',
