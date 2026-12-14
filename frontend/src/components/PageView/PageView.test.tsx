@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '../../api/client'
 import type { Page, ProgressEvent } from '../../types'
 import PageView from './PageView'
@@ -53,6 +53,7 @@ const NO_AUDIO: Page = { ...PAGE, narration: false, audio: null, tts_engine: nul
 
 const PAGE_URL = `${API_BASE}/books/b1/pages/1`
 const REGENERATE_URL = `${PAGE_URL}/regenerate`
+const DICTIONARY_URL = `${API_BASE}/books/b1/dictionary`
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status })
@@ -68,6 +69,7 @@ function fakeServer(jobIds: string[] = ['j1', 'j2']): { calls: Call[]; fetchMock
     const body: unknown = init?.body ? JSON.parse(init.body as string) : null
     calls.push({ method, url: String(input), body })
     if (method === 'PATCH') return json(PAGE)
+    if (String(input).endsWith('/dictionary')) return json(method === 'PUT' ? body : [])
     return json({ job_id: queue.shift() }, 202)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -92,6 +94,13 @@ async function editText(text: string): Promise<void> {
   fireEvent.click(button('保存'))
   await vi.waitFor(() => expect(screen.queryByRole('button', { name: '保存' })).toBeNull())
 }
+
+beforeAll(() => {
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.open = true
+  }
+})
 
 beforeEach(() => {
   FakeEventSource.instances = []
@@ -144,7 +153,9 @@ describe('PageView', () => {
     renderPage({ ...PAGE, warnings: ['方', '今日'] })
 
     const list = screen.getByRole('list', { name: '読み方を確認してください' })
-    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['方', '今日'])
+    expect(within(list).getAllByRole('listitem').map((item) => item.firstChild?.textContent)).toEqual(['方', '今日'])
+    expect(button('「方」の読みを直す')).toBeDefined()
+    expect(button('「今日」の読みを直す')).toBeDefined()
   })
 
   it('shows nothing to check without warnings', () => {
@@ -297,6 +308,64 @@ describe('PageView', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('作り直せませんでした。サーバーの状態を確かめてください')
     expect(button('絵を作り直す').disabled).toBe(false)
     expect(FakeEventSource.instances).toHaveLength(0)
+  })
+
+  it('fixes a reading: book dictionary, then PATCH with the same text, then the text layer and the audio', async () => {
+    const { calls } = fakeServer(['j1', 'j2'])
+    const onChanged = vi.fn<() => void>()
+    renderPage({ ...PAGE, warnings: ['方'] }, onChanged)
+
+    fireEvent.click(button('「方」の読みを直す'))
+    const dialog = screen.getByRole('dialog', { name: '読みを直す' })
+    expect((within(dialog).getByLabelText('表記') as HTMLInputElement).value).toBe('方')
+    fireEvent.change(within(dialog).getByLabelText('読み'), { target: { value: 'かた' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存して作り直す' }))
+
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j1/events`))
+    expect(calls).toEqual([
+      { method: 'GET', url: DICTIONARY_URL, body: null },
+      { method: 'PUT', url: DICTIONARY_URL, body: [{ surface: '方', kana: 'かた', note: '' }] },
+      { method: 'PATCH', url: PAGE_URL, body: { text: PAGE.text } },
+      { method: 'POST', url: REGENERATE_URL, body: { target: 'text' } },
+      { method: 'POST', url: REGENERATE_URL, body: { target: 'audio' } },
+    ])
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('fixes a reading of a page without audio and remakes only the text layer', async () => {
+    const { calls } = fakeServer(['j1'])
+    renderPage({ ...NO_AUDIO, warnings: ['方'] })
+
+    fireEvent.click(button('「方」の読みを直す'))
+    fireEvent.change(screen.getByLabelText('読み'), { target: { value: 'ほう' } })
+    fireEvent.click(button('保存して作り直す'))
+
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    expect(calls.map((call) => [call.method, call.url])).toEqual([
+      ['GET', DICTIONARY_URL],
+      ['PUT', DICTIONARY_URL],
+      ['PATCH', PAGE_URL],
+      ['POST', REGENERATE_URL],
+    ])
+    expect(calls.at(-1)?.body).toEqual({ target: 'text' })
+  })
+
+  it('does not touch the page when fixing a reading is cancelled', () => {
+    const { fetchMock } = fakeServer()
+    renderPage({ ...PAGE, warnings: ['方'] })
+
+    fireEvent.click(button('「方」の読みを直す'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'やめる' }))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('cannot fix a reading while a job runs', () => {
+    renderPage({ ...PAGE, warnings: ['方'], status: 'running' }, vi.fn<() => void>(), 'j0')
+
+    expect(button('「方」の読みを直す').disabled).toBe(true)
   })
 
   it('follows the job that is making the page', () => {

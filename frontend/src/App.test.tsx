@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -37,5 +37,26 @@ describe('App', () => {
     )
 
     expect(await screen.findByText('サーバーに接続できません')).toBeDefined()
+  })
+
+  it('opens the dictionary from the menu', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith('/dictionary')
+        ? new Response(JSON.stringify([{ surface: '健二', kana: 'けんじ', note: '' }]), { status: 200 })
+        : new Response(JSON.stringify({ status: 'ok', version: '0.1.0' }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('link', { name: '読み方辞書' }))
+
+    expect(await screen.findByRole('heading', { name: '読み方辞書' })).toBeDefined()
+    expect(await screen.findByText('けんじ')).toBeDefined()
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE}/dictionary`)
   })
 })

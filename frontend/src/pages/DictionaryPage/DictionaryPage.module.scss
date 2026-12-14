@@ -1,0 +1,27 @@
+@use '../../styles/mixins' as *;
+
+.dictionary {
+  @include card;
+
+  display: grid;
+  gap: 16px;
+  padding: 28px;
+
+  h2 {
+    font-size: 1.4rem;
+  }
+}
+
+.lead {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.loading {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.error {
+  @include error-text;
+}

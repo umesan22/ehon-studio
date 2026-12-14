@@ -20,6 +20,30 @@
   }
 }
 
+.nav {
+  display: flex;
+  gap: 4px;
+  margin-inline-end: auto;
+
+  a {
+    padding: 4px 12px;
+    border-radius: 999px;
+    color: var(--ink-soft);
+    font-weight: 700;
+    text-decoration: none;
+
+    &:hover {
+      color: var(--ink);
+      background: var(--paper-deep);
+    }
+
+    &[aria-current='page'] {
+      color: var(--accent-deep);
+      background: var(--accent-soft);
+    }
+  }
+}
+
 .serverStatus {
   display: inline-flex;
   align-items: center;

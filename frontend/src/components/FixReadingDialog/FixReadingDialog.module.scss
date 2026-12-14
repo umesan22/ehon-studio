@@ -1,0 +1,63 @@
+@use '../../styles/mixins' as *;
+
+.dialog {
+  @include card;
+
+  inline-size: min(420px, calc(100vw - 32px));
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+
+  &::backdrop {
+    background: rgb(62 51 41 / 0.4);
+  }
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+
+  h3 {
+    margin: 0;
+    font-size: 1.2rem;
+  }
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+
+  label {
+    font-weight: 700;
+  }
+
+  input {
+    font: inherit;
+    color: var(--ink);
+    inline-size: 100%;
+    padding: 8px 12px;
+    border: 2px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+}
+
+.error {
+  @include error-text;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}
+
+.save {
+  @include primary-button;
+}
