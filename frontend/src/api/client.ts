@@ -1,4 +1,12 @@
-export const API_BASE: string = import.meta.env.VITE_API_BASE ?? 'http://localhost:8765'
+declare global {
+  interface Window {
+    /** Set by the desktop app's preload script. */
+    ehon?: { apiBase: string }
+  }
+}
+
+export const API_BASE: string =
+  window.ehon?.apiBase ?? import.meta.env.VITE_API_BASE ?? 'http://localhost:8765'
 
 export type Health = {
   status: string

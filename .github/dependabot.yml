@@ -1,6 +1,5 @@
 version: 2
 updates:
-  # npm for /desktop is added by Task21, when that folder exists.
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -17,6 +16,13 @@ updates:
         update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /frontend
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /desktop
     schedule:
       interval: weekly
     groups:

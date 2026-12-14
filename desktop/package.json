@@ -1,0 +1,20 @@
+{
+  "name": "ehon-studio-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ehon-studio desktop app",
+  "main": "out/main.js",
+  "scripts": {
+    "dev": "tsc -p tsconfig.json && electron . --dev",
+    "build": "tsc -p tsconfig.json",
+    "lint": "oxlint --deny-warnings",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.7.0",
+    "oxlint": "^1.97.0",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
