@@ -50,6 +50,8 @@ for path in "${staged[@]}"; do
       fail "model file is staged: $path"
       ;;
     samples/*) ;;
+    # The app icon (made from frontend/public/favicon.svg), not a generated image.
+    desktop/build/*) ;;
     *.png | *.jpg | *.wav | *.mp3)
       fail "generated image or audio outside samples/ is staged: $path"
       ;;
