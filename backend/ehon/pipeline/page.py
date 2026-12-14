@@ -1,5 +1,7 @@
 """Make one page in the order story, reading, image, textlayer, tts.
 
+Before the first page of a book, the "plan" stage decides the plan of the book
+and draws the reference picture of the main character (pipeline/book.py).
 The page is saved after every stage, so a stage can be made again without the
 stages before it. A failed stage is tried once more; when it fails again, the
 page is saved with status "failed" and the name of the stage.
@@ -12,7 +14,8 @@ from typing import Literal
 
 from ehon.config import Settings
 from ehon.models.factory import Engines, get_engines
-from ehon.pipeline.progress import STAGES, EventFn, ProgressTracker, Stage
+from ehon.pipeline.book import needs_plan, plan_book
+from ehon.pipeline.progress import PLAN_STAGE, STAGES, EventFn, ProgressTracker, Stage
 from ehon.reading.pipeline import generate_reading
 from ehon.schemas import Book, Page
 from ehon.storage.books import BookStore
@@ -31,6 +34,7 @@ REGENERATE_STAGES: dict[RegenerateTarget, tuple[Stage, ...]] = {
     "all": STAGES,
 }
 # Stages whose engine loads a model, shown as "loading" until it reports progress.
+# "plan" loads models too, but keeps its own label for the whole stage.
 _MODEL_STAGES: frozenset[Stage] = frozenset({"story", "image", "tts"})
 
 
@@ -96,8 +100,14 @@ class _Run:
 Progress = Callable[[int, int], None]
 
 
+def _plan(run: _Run, on_progress: Progress) -> None:
+    plan_book(run.store, run.engines, run.book, on_progress)
+
+
 def _story(run: _Run, on_progress: Progress) -> None:
-    draft = run.engines.story.write_page(run.book, run.page.index, on_progress)
+    earlier = [p for p in run.book.pages if p.index < run.page.index]
+    book = run.book.model_copy(update={"pages": earlier})
+    draft = run.engines.story.write_page(book, run.page.index, on_progress)
     run.page.text = draft.text
     run.page.image_prompt = draft.image_prompt
 
@@ -146,6 +156,7 @@ def _tts(run: _Run, on_progress: Progress) -> None:
 
 
 _STAGE_FUNCTIONS: dict[Stage, Callable[[_Run, Progress], None]] = {
+    "plan": _plan,
     "story": _story,
     "reading": _reading,
     "image": _image,
@@ -157,6 +168,13 @@ _STAGE_FUNCTIONS: dict[Stage, Callable[[_Run, Progress], None]] = {
 def _stages_for(stages: tuple[Stage, ...], narration: bool) -> tuple[Stage, ...]:
     """Leave out tts when the page is not read aloud."""
     return stages if narration else tuple(s for s in stages if s != "tts")
+
+
+def _with_plan(book: Book, stages: tuple[Stage, ...]) -> tuple[Stage, ...]:
+    """Put "plan" first when a picture is drawn and the book has no reference picture yet."""
+    if "image" in stages and needs_plan(book):
+        return (PLAN_STAGE, *stages)
+    return stages
 
 
 def _defaults(store: BookStore | None, engines: Engines | None) -> tuple[BookStore, Engines]:
@@ -185,6 +203,8 @@ def generate_page(
 ) -> Page:
     """Make page ``index`` of a saved book from its story to its audio.
 
+    The book is planned first when it has no reference picture yet.
+
     ``narration`` comes from the book when None. Without narration the tts stage
     is skipped, the speech engine is not used and ``audio`` is None.
     Raises StageError when a stage fails twice.
@@ -194,7 +214,7 @@ def generate_page(
     if narration is None:
         narration = book.narration
     page = Page(index=index, narration=narration)
-    stages = _stages_for(STAGES, narration)
+    stages = _with_plan(book, _stages_for(STAGES, narration))
     run = _Run(store, engines, book, page, ProgressTracker(stages, on_event))
     return run.run(stages)
 
@@ -227,5 +247,6 @@ def regenerate_page(
     stages = REGENERATE_STAGES[target]
     if target != "audio":
         stages = _stages_for(stages, page.narration)
+    stages = _with_plan(book, stages)
     run = _Run(store, engines, book, page, ProgressTracker(stages, on_event))
     return run.run(stages)

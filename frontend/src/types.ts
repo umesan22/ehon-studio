@@ -33,6 +33,7 @@ export type Book = {
   age_range: AgeRange
   art_style: ArtStyle
   narration: boolean
+  title: string
   character_sheet: string
   synopsis: string
   reference_image: string | null
@@ -54,6 +55,7 @@ export type AddPageResponse = {
 
 // Mirrors backend/ehon/pipeline/progress.py.
 export type ProgressStage =
+  | 'plan'
   | 'story'
   | 'reading'
   | 'image'
