@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { bookFileUrl, editPageText, regeneratePage } from '../../api/books'
 import type { Page, RegenerateTarget } from '../../types'
 import AudioPlayer from '../AudioPlayer/AudioPlayer'
+import FixReadingDialog from '../FixReadingDialog/FixReadingDialog'
 import ProgressPanel from '../ProgressPanel/ProgressPanel'
 import styles from './PageView.module.scss'
 import RegenerateMenu from '../RegenerateMenu/RegenerateMenu'
@@ -29,6 +30,8 @@ function PageView({ bookId, page, revision, initialJobId, onChanged }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [showPlain, setShowPlain] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
+  // The word of the warnings whose reading is being fixed.
+  const [fixing, setFixing] = useState<string | null>(null)
 
   const following = jobs.length > 0
   const hasAudio = page.audio !== null
@@ -79,6 +82,12 @@ function PageView({ bookId, page, revision, initialJobId, onChanged }: Props) {
       setBusy(false)
     }
     if (started.length > 0) setJobs(started)
+  }
+
+  function handleReadingSaved(): void {
+    setFixing(null)
+    // The same text: PATCH makes its reading again with the new dictionary entry.
+    void handleSave(page.text)
   }
 
   const imageName = showPlain ? page.image : (page.image_with_text ?? page.image)
@@ -161,10 +170,31 @@ function PageView({ bookId, page, revision, initialJobId, onChanged }: Props) {
             <p id={`warnings-${page.index}`}>読み方を確認してください</p>
             <ul aria-labelledby={`warnings-${page.index}`}>
               {page.warnings.map((word) => (
-                <li key={word}>{word}</li>
+                <li key={word}>
+                  <span>{word}</span>
+                  <button
+                    type="button"
+                    className={styles.fixReading}
+                    aria-label={`「${word}」の読みを直す`}
+                    disabled={busy || following || draft !== null}
+                    onClick={() => setFixing(word)}
+                  >
+                    読みを直す
+                  </button>
+                </li>
               ))}
             </ul>
           </section>
+        )}
+
+        {fixing !== null && (
+          <FixReadingDialog
+            bookId={bookId}
+            word={fixing}
+            hasAudio={hasAudio}
+            onClose={() => setFixing(null)}
+            onSaved={handleReadingSaved}
+          />
         )}
 
         {page.audio && <AudioPlayer src={bookFileUrl(bookId, page.audio, revision)} />}

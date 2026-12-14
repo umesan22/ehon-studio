@@ -1,0 +1,99 @@
+@use '../../styles/mixins' as *;
+
+.editor {
+  display: grid;
+  gap: 20px;
+
+  input {
+    font: inherit;
+    color: var(--ink);
+    inline-size: 100%;
+    padding: 8px 12px;
+    border: 2px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+
+  label {
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+}
+
+.add,
+.edit {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.add {
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--paper-deep);
+}
+
+@media (width < 640px) {
+  .add,
+  .edit,
+  .entry {
+    grid-template-columns: 1fr;
+  }
+}
+
+.primary {
+  @include primary-button;
+}
+
+.error {
+  @include error-text;
+}
+
+.empty {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    padding-block: 12px;
+    border-block-end: 2px dashed var(--line);
+  }
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.4fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.surface {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.kana {
+  color: var(--accent-deep);
+}
+
+.note {
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+}

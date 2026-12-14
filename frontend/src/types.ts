@@ -77,3 +77,10 @@ export type RegenerateTarget = 'image' | 'text' | 'audio' | 'all'
 export type JobResponse = {
   job_id: string
 }
+
+// Mirrors DictionaryEntry in backend/ehon/reading/dictionary.py.
+export type DictionaryEntry = {
+  surface: string
+  kana: string
+  note: string
+}

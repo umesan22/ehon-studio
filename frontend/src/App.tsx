@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Route, Routes } from 'react-router'
+import { NavLink, Route, Routes } from 'react-router'
 import { getHealth } from './api/client'
 import styles from './App.module.scss'
 import BookPage from './pages/BookPage/BookPage'
+import DictionaryPage from './pages/DictionaryPage/DictionaryPage'
 import NewBookPage from './pages/NewBookPage/NewBookPage'
 
 type ServerStatus = 'connected' | 'unreachable'
@@ -33,6 +34,12 @@ function App() {
     <main className={styles.app}>
       <header className={styles.header}>
         <h1>えほんスタジオ</h1>
+        <nav className={styles.nav} aria-label="メニュー">
+          <NavLink to="/" end>
+            新しい絵本
+          </NavLink>
+          <NavLink to="/dictionary">読み方辞書</NavLink>
+        </nav>
         {status && (
           <p className={styles.serverStatus} data-status={status}>
             {STATUS_TEXT[status]}
@@ -42,6 +49,7 @@ function App() {
       <Routes>
         <Route path="/" element={<NewBookPage />} />
         <Route path="/books/:id" element={<BookPage />} />
+        <Route path="/dictionary" element={<DictionaryPage />} />
       </Routes>
     </main>
   )

@@ -42,8 +42,9 @@ function fakeServer(page: Page, { stepMs = 600, patchStatus = 200, regenerateSta
     }
 
     setGlobal('EventSource', FakeEventSource)
-    setGlobal('fetch', async (_input: RequestInfo | URL, init?: RequestInit) => {
+    setGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'PATCH') return new Response(JSON.stringify(page), { status: patchStatus })
+      if (String(input).endsWith('/dictionary')) return new Response(init?.body ?? '[]', { status: 200 })
       jobs += 1
       return new Response(JSON.stringify({ job_id: `job${jobs}` }), { status: regenerateStatus })
     })
