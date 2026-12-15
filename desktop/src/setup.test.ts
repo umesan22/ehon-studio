@@ -1,4 +1,4 @@
-import { EventEmitter } from 'node:events'
+import { ChildProcess } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -414,11 +414,10 @@ describe('FirstRunSetup', () => {
   })
 
   function fakeServer(): ServerHandle {
-    const child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null })
     return {
       port: 1,
       apiBase: 'http://127.0.0.1:1',
-      child: child as unknown as ServerHandle['child'],
+      child: new ChildProcess(),
       stop: vi.fn<() => Promise<void>>(async () => undefined),
     }
   }
