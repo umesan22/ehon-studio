@@ -75,6 +75,28 @@ describe('BookForm', () => {
     ])
   })
 
+  it('shows the hint of each age range and ties it to the select', () => {
+    render(<BookForm onSubmit={vi.fn<(r: CreateBookRequest) => Promise<void>>()} />)
+
+    const hint = (): string => {
+      const id = select('対象年齢').getAttribute('aria-describedby') ?? ''
+      return document.getElementById(id)?.textContent ?? ''
+    }
+    expect(hint()).toBe('1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。')
+
+    const expected: [string, string][] = [
+      ['0-2', '1ページに1文、20文字まで。ひらがなだけで、擬音やくり返しを中心に書きます。'],
+      ['3-5', '1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。'],
+      ['6-8', '1ページに2〜3文、100文字まで。やさしい漢字にふりがなを付けて書きます。'],
+      ['9-11', '1ページに3〜4文、150文字まで。漢字にふりがなを付けて書きます。'],
+      ['12+', '1ページに4〜5文、200文字まで。漢字を使い、ふりがなは難しい語だけに付けます。'],
+    ]
+    for (const [value, text] of expected) {
+      fireEvent.change(select('対象年齢'), { target: { value } })
+      expect(hint()).toBe(text)
+    }
+  })
+
   it('shows a message and does not submit when the text is empty', () => {
     const onSubmit = vi.fn<(r: CreateBookRequest) => Promise<void>>()
     render(<BookForm onSubmit={onSubmit} />)

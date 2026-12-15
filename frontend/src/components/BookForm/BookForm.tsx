@@ -1,12 +1,13 @@
 import { type FormEvent, useState } from 'react'
 import type { AgeRange, ArtStyle, CreateBookRequest } from '../../types'
 
-const AGE_OPTIONS: { value: AgeRange; label: string }[] = [
-  { value: '0-2', label: '0〜2歳' },
-  { value: '3-5', label: '3〜5歳' },
-  { value: '6-8', label: '6〜8歳' },
-  { value: '9-11', label: '9〜11歳' },
-  { value: '12+', label: '12歳〜' },
+// Keep the hints in sync with AGE_RULES in backend/ehon/models/age_rules.py.
+const AGE_OPTIONS: { value: AgeRange; label: string; hint: string }[] = [
+  { value: '0-2', label: '0〜2歳', hint: '1ページに1文、20文字まで。ひらがなだけで、擬音やくり返しを中心に書きます。' },
+  { value: '3-5', label: '3〜5歳', hint: '1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。' },
+  { value: '6-8', label: '6〜8歳', hint: '1ページに2〜3文、100文字まで。やさしい漢字にふりがなを付けて書きます。' },
+  { value: '9-11', label: '9〜11歳', hint: '1ページに3〜4文、150文字まで。漢字にふりがなを付けて書きます。' },
+  { value: '12+', label: '12歳〜', hint: '1ページに4〜5文、200文字まで。漢字を使い、ふりがなは難しい語だけに付けます。' },
 ]
 
 const STYLE_OPTIONS: { value: ArtStyle; label: string }[] = [
@@ -32,6 +33,7 @@ function BookForm({ onSubmit }: Props) {
   const [narration, setNarration] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const ageHint = AGE_OPTIONS.find((o) => o.value === ageRange)?.hint
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -65,13 +67,19 @@ function BookForm({ onSubmit }: Props) {
       </div>
       <div>
         <label htmlFor="age-range">対象年齢</label>
-        <select id="age-range" value={ageRange} onChange={(e) => setAgeRange(e.target.value as AgeRange)}>
+        <select
+          id="age-range"
+          aria-describedby="age-range-hint"
+          value={ageRange}
+          onChange={(e) => setAgeRange(e.target.value as AgeRange)}
+        >
           {AGE_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
         </select>
+        <p id="age-range-hint">{ageHint}</p>
       </div>
       <div>
         <label htmlFor="art-style">絵のタッチ</label>
