@@ -208,13 +208,18 @@ export function venvPython(userData: string, os: NodeJS.Platform = process.platf
     : join(venvDir(userData), 'bin', 'python')
 }
 
-/** Environment for uv: the Python environment and the Python that uv installs live in userData. */
+/**
+ * Environment for uv: the Python environment and the Python that uv installs live in userData.
+ * The .pyc files go there too; written next to the backend's source, they would change the
+ * packaged app's files, which no longer match its signature.
+ */
 export function uvEnv(userData: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return {
     ...base,
     UV_PROJECT_ENVIRONMENT: venvDir(userData),
     UV_PYTHON_INSTALL_DIR: join(userData, 'python'),
     UV_MANAGED_PYTHON: '1',
+    PYTHONPYCACHEPREFIX: join(userData, 'pycache'),
   }
 }
 

@@ -10,8 +10,8 @@ from ehon.models.factory import get_engines
 from ehon.pipeline.jobs import JobManager
 from ehon.storage.books import BookStore
 
-# Vite dev server for the frontend.
-ALLOWED_ORIGINS = ["http://localhost:5173"]
+# Vite dev server for the frontend, and the packaged desktop app's page (desktop/src/protocol.ts).
+ALLOWED_ORIGINS = ["http://localhost:5173", "app://ehon"]
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

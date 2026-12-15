@@ -4,4 +4,5 @@
 
 > **開発中**: まだ動くものはありません。
 
+- デスクトップアプリは GitHub Releases に置きます（Mac は Apple シリコンの dmg、Windows は x64 のインストーラー）。**Windows 版は動作未確認です。** ビルドできることだけを確認しています。
 - 検討結果の記録: [docs/decisions/](docs/decisions/)

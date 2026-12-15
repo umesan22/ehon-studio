@@ -17,6 +17,18 @@ def test_cors_allows_vite_dev_server() -> None:
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
 
 
+def test_cors_allows_packaged_desktop_app() -> None:
+    client = TestClient(create_app())
+    response = client.get("/health", headers={"Origin": "app://ehon"})
+    assert response.headers["access-control-allow-origin"] == "app://ehon"
+
+
+def test_cors_rejects_file_pages() -> None:
+    client = TestClient(create_app())
+    response = client.get("/health", headers={"Origin": "null"})
+    assert "access-control-allow-origin" not in response.headers
+
+
 def test_cors_rejects_other_origins() -> None:
     client = TestClient(create_app())
     response = client.get("/health", headers={"Origin": "http://example.com"})

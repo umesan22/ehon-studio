@@ -195,6 +195,7 @@ describe('the Python environment', () => {
       PATH: '/bin',
       UV_PROJECT_ENVIRONMENT: join('/ud', 'venv'),
       UV_PYTHON_INSTALL_DIR: join('/ud', 'python'),
+      PYTHONPYCACHEPREFIX: join('/ud', 'pycache'),
     })
 
     const server = serverEnv('/ud', { EHON_FAKE_MODELS: '1' })
@@ -203,6 +204,7 @@ describe('the Python environment', () => {
       UV_PROJECT_ENVIRONMENT: join('/ud', 'venv'),
       UV_NO_SYNC: '1',
       EHON_DATA_DIR: join('/ud', 'data'),
+      PYTHONPYCACHEPREFIX: join('/ud', 'pycache'),
     })
   })
 })

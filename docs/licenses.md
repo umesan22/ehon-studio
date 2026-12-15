@@ -113,7 +113,26 @@ MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GP
 | string-hash | CC0-1.0 | happy-css-modules（postcss-modules） |
 | tslib | 0BSD | WebAssembly 版の部品（`@oxc-resolver/binding-wasm32-wasi` など）の任意の依存 |
 
-electron-builder などのデスクトップの開発用の道具は、まだ確かめていない。
+### デスクトップの開発用の道具
+
+この節の確認日は 2026-12-15。
+
+dmg と exe を作るために `electron-builder`（26.18.0、MIT。`desktop/node_modules/electron-builder` の `package.json` と `LICENSE` で確認）を `desktop/package.json` の devDependencies に足した。ビルドのときだけ使い、配布物には入らない（アプリの `app.asar` に入るのは `out/`、`build/icon.png`、`package.json` だけで、`node_modules` は入らない。実際のビルド結果で確認）。
+
+これで増えたパッケージは267個（直接の依存が1個、間接の依存が266個）。`desktop/package-lock.json` と各パッケージの `package.json` の `license` を機械的に集めて確かめた。GPL と LGPL のものはない（`desktop/package-lock.json` 全体でも0個）。内訳は MIT が201個、ISC が33個、BSD-3-Clause が9個、BlueOak-1.0.0 が8個、BSD-2-Clause が5個、Apache-2.0 が5個、そのほかが6個。
+
+MIT / Apache 2.0 / BSD のほかに入るものは次のとおり。どれも GPL や LGPL ではなく、許容する。
+
+| 部品 | ライセンス | 入る経路 |
+| --- | --- | --- |
+| minimatch、semver、glob、which、yargs-parser など33個 | ISC | electron-builder と @electron/rebuild など |
+| tar、minipass、chownr、sax、minimatch（10.x）、isexe、yallist | BlueOak-1.0.0 | electron-builder（app-builder-lib、@electron/rebuild など） |
+| argparse | Python-2.0 | app-builder-lib（js-yaml） |
+| sanitize-filename | WTFPL OR ISC（ISC を選ぶ） | builder-util |
+| truncate-utf8-bytes | WTFPL | sanitize-filename |
+| utf8-byte-length | WTFPL OR MIT（MIT を選ぶ） | truncate-utf8-bytes |
+| type-fest | MIT OR CC0-1.0 | app-builder-lib（@electron/get、global-agent、serialize-error） |
+| tslib | 0BSD | app-builder-lib（@peculiar/webcrypto、asn1js、pkijs） |
 
 ## 配布物に入る部品
 
