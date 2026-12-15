@@ -154,6 +154,92 @@ def test_write_page_fails_after_two_unusable_outputs() -> None:
     assert len(llm.calls) == 2
 
 
+def test_write_page_retries_when_the_text_has_the_alphabet() -> None:
+    engine, llm = make_engine(
+        [page_json("コンは ABCを うたった。"), page_json("コンは うたった。")]
+    )
+
+    draft = engine.write_page(make_book(), 1, None)
+
+    assert draft.text == "コンは うたった。"
+    assert len(llm.calls) == 2
+    assert "本文にアルファベットがある。ひらがなとカタカナだけで書く" in llm.calls[1].prompt
+
+
+def test_write_page_fails_when_the_alphabet_stays() -> None:
+    engine, llm = make_engine([page_json("コンは ABCを うたった。"), page_json("ｋｏｎは ねた。")])
+
+    with pytest.raises(StoryError, match="アルファベット"):
+        engine.write_page(make_book(), 1, None)
+    assert len(llm.calls) == 2
+
+
+def test_write_page_for_6_and_up_allows_the_alphabet() -> None:
+    engine, llm = make_engine([page_json("コンは ABCを うたった。")])
+
+    assert engine.write_page(make_book("6-8"), 1, None).text == "コンは ABCを うたった。"
+    assert len(llm.calls) == 1
+
+
+def test_write_page_for_0_to_2_retries_without_a_repeated_word() -> None:
+    engine, llm = make_engine([page_json("あめが ふった。"), page_json("あめが ぽつぽつ。")])
+
+    draft = engine.write_page(make_book("0-2"), 1, None)
+
+    assert draft.text == "あめが ぽつぽつ。"
+    assert len(llm.calls) == 2
+    assert "擬音やくり返しの語がない。「ぽつぽつ」のような擬音を入れる" in llm.calls[1].prompt
+
+
+def test_write_page_for_0_to_2_accepts_a_repeated_katakana_word() -> None:
+    engine, llm = make_engine([page_json("いぬが ワンワン。")])
+
+    assert engine.write_page(make_book("0-2"), 1, None).text == "いぬが ワンワン。"
+    assert len(llm.calls) == 1
+
+
+def test_write_page_for_0_to_2_uses_the_last_output_without_a_repeated_word() -> None:
+    engine, llm = make_engine([page_json("あめが ふった。"), page_json("かさを さした。")])
+
+    draft = engine.write_page(make_book("0-2"), 1, None)
+
+    assert draft.text == "かさを さした。"
+    assert len(llm.calls) == 2
+
+
+def test_write_page_for_0_to_2_uses_the_first_output_when_the_last_has_the_alphabet() -> None:
+    engine, llm = make_engine([page_json("あめが ふった。"), page_json("ABCが ぽつぽつ。")])
+
+    draft = engine.write_page(make_book("0-2"), 1, None)
+
+    assert draft.text == "あめが ふった。"
+    assert len(llm.calls) == 2
+
+
+def test_write_page_for_0_to_2_uses_the_first_output_when_the_last_is_too_long() -> None:
+    engine, llm = make_engine([page_json("あめが ふった。"), page_json("ぽつぽつ" * 6)])
+
+    draft = engine.write_page(make_book("0-2"), 1, None)
+
+    assert draft.text == "あめが ふった。"
+    assert len(llm.calls) == 2
+
+
+def test_write_page_for_0_to_2_fails_when_both_outputs_have_the_alphabet() -> None:
+    engine, llm = make_engine([page_json("ABCが ぽつぽつ。"), page_json("ｘが ころころ。")])
+
+    with pytest.raises(StoryError, match="ひらがなだけで書く"):
+        engine.write_page(make_book("0-2"), 1, None)
+    assert len(llm.calls) == 2
+
+
+def test_write_page_for_3_to_5_does_not_need_a_repeated_word() -> None:
+    engine, llm = make_engine([page_json("あめが ふった。")])
+
+    assert engine.write_page(make_book(), 1, None).text == "あめが ふった。"
+    assert len(llm.calls) == 1
+
+
 def test_write_page_rejects_missing_keys() -> None:
     engine, llm = make_engine(
         [json.dumps({"text": "コンは ねました。"}), json.dumps({"image_prompt": "a fox"})]

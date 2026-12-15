@@ -142,6 +142,48 @@ def test_plan_is_saved_in_book_json(tmp_path: Path) -> None:
     assert saved.reference_image == REFERENCE_IMAGE
 
 
+class KanjiPlanStoryEngine(RecordingStoryEngine):
+    """Plans a book with kanji in its title, character name and synopsis."""
+
+    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
+        plan = super().plan_book(request_text, age_range)
+        return plan.model_copy(
+            update={
+                "title": "森の 花",
+                "character_sheet": "小丸: a small orange fox, with a big green scarf",
+                "synopsis": "1. 小丸が森に入る。\n2. 花を見つけた。",
+            }
+        )
+
+
+def test_plan_for_3_to_5_is_saved_in_kana(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    story = KanjiPlanStoryEngine()
+    book = store.create("キツネの えほん", age_range="3-5")
+
+    generate_page(book.id, 1, store=store, engines=make_engines(story))
+
+    saved = store.get(book.id)
+    assert saved is not None
+    assert saved.title == "もりの はな"
+    assert saved.character_sheet == "こまる: a small orange fox, with a big green scarf"
+    assert saved.synopsis == "1. こまるが もりに はいる。\n2. はなを みつけた。"
+    # The page is written from the plan in kana.
+    assert story.books[0].synopsis == saved.synopsis
+
+
+def test_plan_for_6_and_up_keeps_its_kanji(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん", age_range="6-8")
+
+    generate_page(book.id, 1, store=store, engines=make_engines(KanjiPlanStoryEngine()))
+
+    saved = store.get(book.id)
+    assert saved is not None
+    assert saved.title == "森の 花"
+    assert saved.synopsis == "1. 小丸が森に入る。\n2. 花を見つけた。"
+
+
 def test_later_pages_get_the_synopsis_and_every_earlier_text(tmp_path: Path) -> None:
     store = BookStore(tmp_path)
     story = RecordingStoryEngine()
@@ -152,8 +194,8 @@ def test_later_pages_get_the_synopsis_and_every_earlier_text(tmp_path: Path) -> 
     assert [book.synopsis for book in story.books] == [synopsis] * 3
     assert [[(p.index, p.text) for p in book.pages] for book in story.books] == [
         [],
-        [(1, "1ページめの おはなし。")],
-        [(1, "1ページめの おはなし。"), (2, "2ページめの おはなし。")],
+        [(1, "いちページめの おはなし。")],
+        [(1, "いちページめの おはなし。"), (2, "にページめの おはなし。")],
     ]
 
 
