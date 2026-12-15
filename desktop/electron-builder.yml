@@ -1,5 +1,6 @@
 # Builds the Mac dmg and the Windows installer (.github/workflows/release.yml).
-# The app holds only the screens and what starts them: frontend/dist, the backend's source and uv.
+# The app holds only the screens and what starts them: frontend/dist, the backend's source and uv,
+# and their licenses in Resources/licenses/.
 # The Python environment and the models are made on first run (src/setup.ts).
 #
 # Before running electron-builder:
@@ -31,11 +32,24 @@ extraResources:
       - "!**/__pycache__/**"
   - from: ../frontend/dist
     to: frontend/dist
+    filter:
+      - "**/*"
+      # The license file goes to licenses/ below.
+      - "!.vite"
+      - "!.vite/**"
   - from: resources/uv
     to: uv
     filter:
       - uv
       - uv.exe
+  # What docs/licenses.md asks to ship with the app. The list is licenses/THIRD_PARTY_NOTICES.md.
+  - from: licenses
+    to: licenses
+  - from: ../LICENSE
+    to: licenses/LICENSE
+  # Made by the frontend's build (build.license in frontend/vite.config.ts).
+  - from: ../frontend/dist/.vite/frontend-licenses.txt
+    to: licenses/frontend-licenses.txt
 
 # No certificate signing and no notarization (Task23). The app is only ad-hoc signed
 # (codesign --sign -), so that it launches on Apple silicon; without it the signature
