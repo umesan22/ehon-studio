@@ -26,6 +26,10 @@
     font-weight: 700;
   }
 
+  form > div > p {
+    margin: 0;
+  }
+
   // The two radios look like one framed field, the same as the selects above.
   fieldset {
     display: flex;
