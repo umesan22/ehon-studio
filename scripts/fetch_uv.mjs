@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// When raising the version, fetch desktop/licenses/uv-LICENSE-MIT.txt again from
+// LICENSE-MIT at the tag of the new version.
 export const UV_VERSION = '0.13.13'
 
 // SHA-256 of each archive, from the .sha256 files of the GitHub release.
