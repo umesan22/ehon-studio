@@ -5,7 +5,9 @@
   "description": "ehon-studio desktop app",
   "main": "out/main.js",
   "scripts": {
+    "predev": "node ../scripts/fetch_uv.mjs",
     "dev": "tsc -p tsconfig.json && electron . --dev",
+    "fetch-uv": "node ../scripts/fetch_uv.mjs",
     "build": "tsc -p tsconfig.json",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run"

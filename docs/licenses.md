@@ -25,7 +25,8 @@
 | fugashi | misaki の日本語の変換（MeCab） | MIT AND BSD-3-Clause（MeCab を含む） | 満たす | https://github.com/polm/fugashi/blob/main/LICENSE |
 | unidic（PyPI） | UniDic の辞書を取得する | MIT | 満たす | https://github.com/polm/unidic-py/blob/master/LICENSE |
 | UniDic（辞書） | fugashi が使う辞書。`python -m unidic download` で取得する | GPL / LGPL / BSD-3-Clause から選べる。unidic-py は BSD で配布している | 満たす（BSD） | https://github.com/polm/unidic-py/blob/master/LICENSE.unidic |
-| pyopenjtalk（0.4.1） | misaki の日本語の変換。`misaki/ja.py` の先頭で読み込まれる | MIT。含まれる Open JTalk、hts_engine、naist-jdic は Modified BSD | 満たす（声のデータは下記） | https://github.com/r9y9/pyopenjtalk/blob/master/LICENSE.md |
+| pyopenjtalk（0.4.1） | misaki の日本語の変換。`misaki/ja.py` の先頭で読み込まれる | MIT。含まれる Open JTalk、hts_engine、naist-jdic は Modified BSD | 満たす（声のデータは下記）。Task22 で pyopenjtalk-plus に差し替え、入れない | https://github.com/r9y9/pyopenjtalk/blob/master/LICENSE.md |
+| pyopenjtalk-plus（0.4.1.post10） | pyopenjtalk の代わり。同じ `pyopenjtalk` のモジュールを入れる | MIT。同梱の辞書は naist-jdic（Modified BSD）を元に UniDic-CSJ の語を足したもの | 満たす（声のデータは下記） | https://github.com/tsukumijima/pyopenjtalk-plus/blob/master/LICENSE.md |
 | jaconv | misaki の日本語の変換 | MIT | 満たす | https://github.com/ikegami-yukino/jaconv/blob/master/LICENSE |
 | mojimoji | misaki の日本語の変換 | Apache 2.0 | 満たす | https://github.com/studio-ousia/mojimoji/blob/master/LICENSE |
 | SudachiPy（0.7.0） | 読み方生成の形態素解析 | Apache 2.0 | 満たす | https://github.com/WorksApplications/sudachi.rs/blob/develop/LICENSE |
@@ -60,7 +61,12 @@ kokoro-onnx（MIT）も検討したが、こちらも phonemizer と espeakng-lo
 ## 補足
 
 - pyopenjtalk は、HTS の声のデータ `pyopenjtalk/htsvoice/mei_normal.htsvoice`（名古屋工業大学、CC BY 3.0）を同梱している。このアプリはこの声を使わない（Open JTalk の音声合成は呼ばない）が、インストールすると一緒に入る。pyopenjtalk 本体は MIT なので依存として許容し、このデータは使わないものとしてここに記録する。ライセンス: https://github.com/r9y9/pyopenjtalk/blob/master/pyopenjtalk/htsvoice/LICENSE_mei_normal.htsvoice
-- pyopenjtalk 0.4.1 は PyPI にソースだけがあり、インストールのときに C++ のビルドが走る。ビルドなしで入れる方法は Task22 で決める。候補は、自分たちでビルドした wheel を配る（その場合は声のデータを外す）か、ビルド済みの wheel がある派生版（`pyopenjtalk-plus`、`pyopenjtalk-prebuilt`、どちらも MIT）に差し替えるか。
+- pyopenjtalk 0.4.1 は PyPI にソースだけがあり、インストールのときに C++ のビルドが走る。Task22 で、ビルド済みの wheel がある派生版の `pyopenjtalk-plus` に差し替えた（確認日 2026-12-14）。
+  - 差し替えの方法: `backend/pyproject.toml` の `[tool.uv] override-dependencies` で pyopenjtalk に決して真にならない条件（`sys_platform == 'never'`）を付けて外し、`models` のグループに `pyopenjtalk-plus` を足す。pyopenjtalk-plus は同じ名前のモジュール `pyopenjtalk` を入れるので、misaki はそのまま読み込める。
+  - wheel の有無: pyopenjtalk-plus 0.4.1.post10 は Python 3.12 の wheel が macOS（universal2）、Windows（x64）、Linux（x64、arm64）にある。`pyopenjtalk-prebuilt` は最新の 0.3.0 でもソースだけなので候補から外した。
+  - misaki で動くか: misaki 0.9.4 と pyopenjtalk-plus を入れた環境で、`import misaki.ja` と `JAG2P(version='pyopenjtalk')` の変換が動くことを確かめた。このアプリが使う標準の `JAG2P()` は pyopenjtalk を読み込むだけで呼ばない。
+  - pyopenjtalk-plus の新しい依存は pydantic、sudachipy、sudachidict_core、typing-extensions で、どれもすでに入っている。
+  - pyopenjtalk-plus の wheel にも声のデータ `mei_normal.htsvoice`（CC BY 3.0）が入っている。上の pyopenjtalk と同じく、使わないものとして許容する。
 - misaki の日本語の変換は、標準（`JAG2P()`、`version='cutlet'`）では fugashi と UniDic を使う。pyopenjtalk の辞書は、`version='pyopenjtalk'` のときだけ取得される。
 
 ## 間接の依存

@@ -28,7 +28,15 @@ models = [
     "accelerate",
     "huggingface_hub",
     "misaki[ja]>=0.9.4",
+    # misaki/ja.py imports pyopenjtalk. pyopenjtalk-plus provides the same module with
+    # prebuilt wheels, so no C++ compiler is needed (Task22, docs/licenses.md).
+    "pyopenjtalk-plus>=0.4.1.post10",
 ]
+
+[tool.uv]
+# pyopenjtalk has only a source package that builds C++ when installed.
+# It is replaced by pyopenjtalk-plus above; a marker that is never true leaves it out.
+override-dependencies = ["pyopenjtalk; sys_platform == 'never'"]
 
 # Malware-filtering PyPI mirror, used by CI, Dependabot and every clone.
 [[tool.uv.index]]

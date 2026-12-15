@@ -5,6 +5,7 @@ import styles from './App.module.scss'
 import BookPage from './pages/BookPage/BookPage'
 import DictionaryPage from './pages/DictionaryPage/DictionaryPage'
 import NewBookPage from './pages/NewBookPage/NewBookPage'
+import SetupPage from './pages/SetupPage/SetupPage'
 
 type ServerStatus = 'connected' | 'unreachable'
 
@@ -13,7 +14,7 @@ const STATUS_TEXT: Record<ServerStatus, string> = {
   unreachable: 'サーバーに接続できません',
 }
 
-function App() {
+function Studio() {
   const [status, setStatus] = useState<ServerStatus | null>(null)
 
   useEffect(() => {
@@ -53,6 +54,15 @@ function App() {
       </Routes>
     </main>
   )
+}
+
+function App() {
+  // The desktop app's first run: the setup page until the Python environment and the models are ready.
+  const setup = window.ehon?.setup
+  if (setup) {
+    return <SetupPage setup={setup} />
+  }
+  return <Studio />
 }
 
 export default App

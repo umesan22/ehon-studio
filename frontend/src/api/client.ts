@@ -1,7 +1,9 @@
+import type { SetupBridge } from '../types'
+
 declare global {
   interface Window {
-    /** Set by the desktop app's preload script. */
-    ehon?: { apiBase: string }
+    /** Set by the desktop app's preload script. apiBase is null during the first-run setup. */
+    ehon?: { apiBase: string | null; setup?: SetupBridge }
   }
 }
 
