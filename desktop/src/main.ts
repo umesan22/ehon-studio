@@ -1,18 +1,23 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { APP_SCHEME, APP_URL, resolveAppFile } from './protocol.js'
 import { startServer, type ServerHandle } from './server.js'
 import { FirstRunSetup, needsSetup, serverEnv, type SetupPaths, type SetupState } from './setup.js'
 
 const DEV_URL = 'http://localhost:5173'
 const isDev = process.argv.includes('--dev')
 
-// desktop/out/main.js -> repository root.
+// desktop/out/main.js -> repository root. In the packaged app, __dirname is
+// Resources/app.asar/out, so this is Resources/, where desktop/electron-builder.yml
+// puts backend/ and frontend/dist/.
 const repoRoot = resolve(__dirname, '..', '..')
 const backendDir = join(repoRoot, 'backend')
-// The app icon, made from frontend/public/favicon.svg. Task23 uses it for the dmg / exe too.
+const frontendDist = join(repoRoot, 'frontend', 'dist')
+// The app icon, made from frontend/public/favicon.svg. desktop/electron-builder.yml uses it too.
 const iconPath = join(__dirname, '..', 'build', 'icon.png')
-// uv is fetched by scripts/fetch_uv.mjs. Task23 puts it in the app's resources.
+// uv is fetched by scripts/fetch_uv.mjs. desktop/electron-builder.yml puts it in Resources/uv/.
 const uvDir = app.isPackaged ? join(process.resourcesPath, 'uv') : join(__dirname, '..', 'resources', 'uv')
 const uvPath = join(uvDir, process.platform === 'win32' ? 'uv.exe' : 'uv')
 
@@ -27,6 +32,22 @@ let setupRun: Promise<void> | null = null
 // Read by the preload script each time the page loads.
 type PageConfig = { apiBase: string | null; setup: boolean }
 let pageConfig: PageConfig = { apiBase: null, setup: false }
+
+// Must be called before the app is ready. `standard` gives the page a normal origin
+// (app://ehon) and resolves /assets/... against it.
+protocol.registerSchemesAsPrivileged([
+  { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+])
+
+function serveFrontend(): void {
+  protocol.handle(APP_SCHEME, async (request) => {
+    const file = resolveAppFile(frontendDist, request.url)
+    if (file === null) {
+      return new Response('Not found', { status: 404 })
+    }
+    return net.fetch(pathToFileURL(file).toString())
+  })
+}
 
 ipcMain.on('ehon:config', (event) => {
   event.returnValue = pageConfig
@@ -69,7 +90,7 @@ function createWindow(config: PageConfig): BrowserWindow {
       app.quit()
     })
   } else {
-    window.loadFile(join(repoRoot, 'frontend', 'dist', 'index.html')).catch((error: unknown) => {
+    window.loadURL(APP_URL).catch((error: unknown) => {
       if (quitting) return
       console.error(error)
       dialog.showErrorBox('画面を読み込めませんでした', String(error))
@@ -112,7 +133,13 @@ async function finishSetup(): Promise<void> {
 
 async function launch(): Promise<void> {
   // Without a packaged app, macOS shows Electron's own icon in the Dock.
-  app.dock?.setIcon(iconPath)
+  // The packaged app has the icon from desktop/electron-builder.yml.
+  if (!app.isPackaged) {
+    app.dock?.setIcon(iconPath)
+  }
+  if (!isDev) {
+    serveFrontend()
+  }
   if (!existsSync(uvPath)) {
     dialog.showErrorBox('uv が見つかりません', `${uvPath} がありません。node scripts/fetch_uv.mjs で取得してください。`)
     app.exit(1)

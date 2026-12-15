@@ -1,0 +1,70 @@
+# Builds the Mac dmg and the Windows installer (.github/workflows/release.yml).
+# The app holds only the screens and what starts them: frontend/dist, the backend's source and uv.
+# The Python environment and the models are made on first run (src/setup.ts).
+#
+# Before running electron-builder:
+#   cd frontend && npm ci && npm run build
+#   node scripts/fetch_uv.mjs --target <aarch64-apple-darwin | x86_64-pc-windows-msvc>
+#   cd desktop && npm run build
+appId: io.github.umesan22.ehon-studio
+productName: ehon-studio
+
+directories:
+  output: release
+  buildResources: build
+
+# Inside app.asar. src/main.ts finds backend/ and frontend/dist/ next to it, in Resources/.
+files:
+  - package.json
+  - out/**/*
+  - build/icon.png
+
+extraResources:
+  # uv runs inside this folder, so it is a real folder, not app.asar.
+  - from: ../backend
+    to: backend
+    filter:
+      - pyproject.toml
+      - uv.lock
+      - ehon/**/*
+      - "!**/__pycache__"
+      - "!**/__pycache__/**"
+  - from: ../frontend/dist
+    to: frontend/dist
+  - from: resources/uv
+    to: uv
+    filter:
+      - uv
+      - uv.exe
+
+# No certificate signing and no notarization (Task23). The app is only ad-hoc signed
+# (codesign --sign -), so that it launches on Apple silicon; without it the signature
+# Electron ships with no longer matches the app and macOS says the app is damaged.
+# How to open the app past the warning is in the README.
+mac:
+  target:
+    - target: dmg
+      arch: arm64
+  icon: build/icon.png
+  category: public.app-category.education
+  identity: "-"
+  # Hardened runtime with an ad-hoc signature rejects Electron's own frameworks
+  # (library validation), so the app would not start.
+  hardenedRuntime: false
+
+dmg:
+  artifactName: ehon-studio-${version}-mac-arm64.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch: x64
+  icon: build/icon.png
+
+nsis:
+  artifactName: ehon-studio-${version}-win-x64.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+
+# The workflow uploads the files to a draft release itself.
+publish: null
