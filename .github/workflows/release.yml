@@ -62,7 +62,10 @@ jobs:
           npm ci
           npm run build
 
+      # pwsh, not bash: in Git Bash on Windows, `tar` is GNU tar, which reads C:\... as a
+      # remote host and cannot open .zip. scripts/fetch_uv.mjs needs bsdtar (System32\tar.exe).
       - name: Bundle uv
+        shell: pwsh
         run: node scripts/fetch_uv.mjs --target ${{ matrix.uv_target }}
 
       - name: Install the desktop app
