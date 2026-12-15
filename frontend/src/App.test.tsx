@@ -7,6 +7,7 @@ import { API_BASE } from './api/client'
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  delete window.ehon
 })
 
 describe('App', () => {
@@ -58,5 +59,24 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: '読み方辞書' })).toBeDefined()
     expect(await screen.findByText('こぎつね')).toBeDefined()
     expect(fetchMock).toHaveBeenCalledWith(`${API_BASE}/dictionary`)
+  })
+
+  it('shows the setup page while the desktop app sets up', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+    window.ehon = {
+      apiBase: null,
+      setup: { getState: async () => null, onState: () => () => undefined, retry: () => undefined },
+    }
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('heading', { name: 'えほんスタジオの準備' })).toBeDefined()
+    expect(screen.queryByRole('navigation', { name: 'メニュー' })).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

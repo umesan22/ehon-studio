@@ -1,0 +1,102 @@
+@use '../../styles/mixins' as *;
+
+.setup {
+  @include card;
+
+  display: grid;
+  gap: 18px;
+  max-inline-size: 720px;
+  margin: 48px auto;
+  padding: 32px;
+
+  h1 {
+    font-size: clamp(1.4rem, 3vw, 1.8rem);
+    color: var(--accent-deep);
+  }
+}
+
+.lead {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.steps {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: grid;
+  gap: 6px;
+  padding: 12px 16px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+
+  progress {
+    inline-size: 100%;
+  }
+
+  &[data-status='running'] {
+    border-color: var(--sun);
+    background: var(--note);
+  }
+
+  &[data-status='done'] {
+    border-color: var(--leaf);
+    background: var(--leaf-soft);
+  }
+
+  &[data-status='failed'] {
+    border-color: var(--danger);
+  }
+}
+
+.stepHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stepLabel {
+  font-weight: 700;
+}
+
+.stepStatus {
+  color: var(--ink-soft);
+}
+
+.message {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.warnings {
+  margin: 0;
+  padding: 12px 16px 12px 32px;
+  border-radius: var(--radius);
+  background: var(--note);
+}
+
+.failure {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.error {
+  @include error-text;
+
+  white-space: pre-line;
+}
+
+.log {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}

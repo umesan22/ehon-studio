@@ -39,6 +39,9 @@ class FakeBackend:
     # Phonemes returned for these texts instead of the text itself.
     phonemes: dict[str, str] = field(default_factory=dict)
 
+    def download(self) -> None:
+        self.events.append("download")
+
     def phonemize(self, text: str) -> str:
         self.events.append(f"phonemize:{text}")
         return self.phonemes.get(text, text.replace(" ", ""))
@@ -141,6 +144,16 @@ def test_loads_the_model_and_the_voice_once(tmp_path: Path) -> None:
     assert manager.loaded == [MODEL_NAME]
 
 
+def test_downloads_before_the_first_sentence_once(tmp_path: Path) -> None:
+    engine, backend, _ = make_engine()
+
+    engine.synthesize("あ。い。", tmp_path / "a.wav", None)
+    engine.synthesize("う。", tmp_path / "b.wav", None)
+
+    assert backend.events[:2] == ["download", "phonemize:あ。"]
+    assert backend.events.count("download") == 1
+
+
 def test_reloads_the_model_after_release(tmp_path: Path) -> None:
     engine, backend, manager = make_engine()
 
@@ -202,6 +215,47 @@ def test_not_available_without_unidic_dictionary(everything_ready: Path) -> None
     (everything_ready / "mecabrc").unlink()
 
     assert not make_engine()[0].is_available()
+
+
+@pytest.fixture
+def downloads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Record what download_missing downloads instead of downloading it."""
+    done: list[str] = []
+    monkeypatch.setattr(tts_kokoro, "_download_file", lambda name: done.append(name))
+    monkeypatch.setattr(tts_kokoro, "_download_unidic", lambda: done.append("unidic"))
+    return done
+
+
+def test_download_missing_downloads_nothing_when_ready(
+    everything_ready: Path, downloads: list[str]
+) -> None:
+    tts_kokoro.download_missing()
+
+    assert downloads == []
+
+
+def test_download_missing_downloads_only_the_missing_files(
+    everything_ready: Path, downloads: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        tts_kokoro, "_cached_file", lambda name: None if name == MODEL_FILE else f"/cache/{name}"
+    )
+    (everything_ready / "mecabrc").unlink()
+
+    tts_kokoro.download_missing()
+
+    assert downloads == [MODEL_FILE, "unidic"]
+
+
+def test_download_missing_without_unidic_package(
+    everything_ready: Path, downloads: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tts_kokoro, "_cached_file", lambda name: None)
+    monkeypatch.setattr(tts_kokoro, "_unidic_dir", lambda: None)
+
+    tts_kokoro.download_missing()
+
+    assert downloads == [CONFIG_FILE, MODEL_FILE, VOICE_FILE, "unidic"]
 
 
 def test_local_file_never_downloads(monkeypatch: pytest.MonkeyPatch) -> None:

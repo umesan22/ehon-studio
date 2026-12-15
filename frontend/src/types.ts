@@ -86,3 +86,30 @@ export type DictionaryEntry = {
   kana: string
   note: string
 }
+
+// Mirrors desktop/src/setup.ts: the first-run setup of the desktop app.
+export type SetupStepId = 'check' | 'python' | 'models' | 'launch'
+export type SetupStepStatus = 'pending' | 'running' | 'done' | 'failed'
+
+export type SetupStep = {
+  id: SetupStepId
+  label: string
+  status: SetupStepStatus
+  percent: number | null
+  message: string
+}
+
+export type SetupState = {
+  steps: SetupStep[]
+  warnings: string[]
+  error: string | null
+  logFile: string | null
+  finished: boolean
+}
+
+// Set by desktop/src/preload.ts while the first-run setup is needed.
+export type SetupBridge = {
+  getState: () => Promise<SetupState | null>
+  onState: (listener: (state: SetupState) => void) => () => void
+  retry: () => void
+}

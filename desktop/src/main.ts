@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
+import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { startServer, type ServerHandle } from './server.js'
+import { FirstRunSetup, needsSetup, serverEnv, type SetupPaths, type SetupState } from './setup.js'
 
 const DEV_URL = 'http://localhost:5173'
 const isDev = process.argv.includes('--dev')
@@ -10,17 +12,36 @@ const repoRoot = resolve(__dirname, '..', '..')
 const backendDir = join(repoRoot, 'backend')
 // The app icon, made from frontend/public/favicon.svg. Task23 uses it for the dmg / exe too.
 const iconPath = join(__dirname, '..', 'build', 'icon.png')
+// uv is fetched by scripts/fetch_uv.mjs. Task23 puts it in the app's resources.
+const uvDir = app.isPackaged ? join(process.resourcesPath, 'uv') : join(__dirname, '..', 'resources', 'uv')
+const uvPath = join(uvDir, process.platform === 'win32' ? 'uv.exe' : 'uv')
 
 let server: ServerHandle | null = null
 let mainWindow: BrowserWindow | null = null
 let quitting = false
 let startup: AbortController | null = null
 let launching: Promise<void> | null = null
+let setup: FirstRunSetup | null = null
+let setupRun: Promise<void> | null = null
 
-function createWindow(apiBase: string): BrowserWindow {
-  ipcMain.on('ehon:api-base', (event) => {
-    event.returnValue = apiBase
-  })
+// Read by the preload script each time the page loads.
+type PageConfig = { apiBase: string | null; setup: boolean }
+let pageConfig: PageConfig = { apiBase: null, setup: false }
+
+ipcMain.on('ehon:config', (event) => {
+  event.returnValue = pageConfig
+})
+ipcMain.handle('ehon:setup:get-state', (): SetupState | null => setup?.runner.state ?? null)
+ipcMain.on('ehon:setup:retry', () => {
+  runSetup().catch((error: unknown) => console.error(error))
+})
+
+function sendSetupState(state: SetupState): void {
+  mainWindow?.webContents.send('ehon:setup:state', state)
+}
+
+function createWindow(config: PageConfig): BrowserWindow {
+  pageConfig = config
   const window = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -58,14 +79,68 @@ function createWindow(apiBase: string): BrowserWindow {
   return window
 }
 
+function startAppServer(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<ServerHandle> {
+  const logFile = join(app.getPath('logs'), 'server.log')
+  return startServer({ cwd: backendDir, logFile, uv: uvPath, env, signal })
+}
+
+/** Runs (or continues) the first-run setup, then shows the app with its server. */
+function runSetup(): Promise<void> {
+  setupRun ??= finishSetup().finally(() => {
+    setupRun = null
+  })
+  return setupRun
+}
+
+async function finishSetup(): Promise<void> {
+  if (setup === null || startup === null) {
+    return
+  }
+  const done = await setup.runner.run(startup.signal)
+  if (!done || quitting) {
+    // The setup page shows why and a button to try again.
+    return
+  }
+  server = setup.server
+  startup = null
+  if (server === null || mainWindow === null) {
+    return
+  }
+  pageConfig = { apiBase: server.apiBase, setup: false }
+  mainWindow.reload()
+}
+
 async function launch(): Promise<void> {
   // Without a packaged app, macOS shows Electron's own icon in the Dock.
   app.dock?.setIcon(iconPath)
-  const logFile = join(app.getPath('logs'), 'server.log')
+  if (!existsSync(uvPath)) {
+    dialog.showErrorBox('uv が見つかりません', `${uvPath} がありません。node scripts/fetch_uv.mjs で取得してください。`)
+    app.exit(1)
+    return
+  }
+  const userData = app.getPath('userData')
   const controller = new AbortController()
   startup = controller
+
+  const paths: SetupPaths = { userData, backendDir, uv: uvPath, logFile: join(app.getPath('logs'), 'setup.log') }
+
+  // Also after an update that changed uv.lock, or when venv/ was removed. Steps already done pass quickly.
+  if (await needsSetup(paths)) {
+    setup = new FirstRunSetup(
+      {
+        paths,
+        startServer: startAppServer,
+      },
+      sendSetupState,
+    )
+    mainWindow = createWindow({ apiBase: null, setup: true })
+    await runSetup()
+    return
+  }
+
+  const logFile = join(app.getPath('logs'), 'server.log')
   try {
-    server = await startServer({ cwd: backendDir, logFile, signal: controller.signal })
+    server = await startAppServer(serverEnv(userData), controller.signal)
   } catch (error) {
     if (controller.signal.aborted) {
       // The app is quitting; startServer() has already stopped the server.
@@ -82,7 +157,7 @@ async function launch(): Promise<void> {
     // before-quit stops the server once this function returns.
     return
   }
-  mainWindow = createWindow(server.apiBase)
+  mainWindow = createWindow({ apiBase: server.apiBase, setup: false })
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -110,8 +185,11 @@ if (!app.requestSingleInstanceLock()) {
     startup?.abort(new Error('The app is quitting'))
     const shutdown = async (): Promise<void> => {
       await launching?.catch(() => undefined)
-      const running = server
+      await setupRun?.catch(() => undefined)
+      // A setup that was stopped may have started the server already.
+      const running = server ?? setup?.server ?? null
       server = null
+      if (setup !== null) setup.server = null
       await running?.stop()
     }
     void shutdown().finally(() => app.quit())

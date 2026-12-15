@@ -49,6 +49,10 @@ REQUIRED_MODULES = (
 class KokoroBackend(Protocol):
     """The parts that need torch or misaki. Tests replace them."""
 
+    def download(self) -> None:
+        """Download the model files and UniDic that are not downloaded yet."""
+        ...
+
     def phonemize(self, text: str) -> str:
         """The phonemes of the kana ``text``."""
         ...
@@ -90,10 +94,43 @@ def _unidic_dir() -> Path | None:
     return Path(spec.origin).parent / "dicdir"
 
 
+def _unidic_ready() -> bool:
+    dicdir = _unidic_dir()
+    return dicdir is not None and (dicdir / "mecabrc").exists()
+
+
+def _download_file(filename: str) -> None:
+    from huggingface_hub import hf_hub_download
+
+    # An interrupted download continues where it stopped.
+    hf_hub_download(MODEL_ID, filename)
+
+
+def _download_unidic() -> None:
+    from unidic.download import download_version
+
+    download_version()
+
+
+def download_missing() -> None:
+    """Download the files of MODEL_ID and the UniDic dictionary that are missing.
+
+    The first-run setup downloads only the story and image models (Task22), so
+    the speech model is downloaded the first time a page is read aloud.
+    """
+    for filename in (CONFIG_FILE, MODEL_FILE, VOICE_FILE):
+        if _cached_file(filename) is None:
+            logger.info("downloading %s/%s", MODEL_ID, filename)
+            _download_file(filename)
+    if not _unidic_ready():
+        logger.info("downloading the UniDic dictionary")
+        _download_unidic()
+
+
 def _local_file(filename: str) -> str:
     """The downloaded ``filename`` of MODEL_ID. Never downloads it.
 
-    Downloading the model is done by the first-run setup (Task15, Task22).
+    download_missing() downloads it before the first sentence is read.
     """
     path = _cached_file(filename)
     if path is None:
@@ -106,6 +143,9 @@ class TorchKokoroBackend:
 
     def __init__(self) -> None:
         self._g2p: Any = None
+
+    def download(self) -> None:
+        download_missing()
 
     def phonemize(self, text: str) -> str:
         if self._g2p is None:
@@ -164,6 +204,7 @@ class KokoroTTSEngine:
         self._manager = manager if manager is not None else ModelManager()
         self._backend: KokoroBackend = backend if backend is not None else TorchKokoroBackend()
         self._voice: Any = None
+        self._downloaded = False
 
     def is_available(self) -> bool:
         """True when misaki[ja] is installed and the model, the voice and UniDic are downloaded."""
@@ -171,8 +212,7 @@ class KokoroTTSEngine:
             return False
         if any(_cached_file(name) is None for name in (CONFIG_FILE, MODEL_FILE, VOICE_FILE)):
             return False
-        dicdir = _unidic_dir()
-        return dicdir is not None and (dicdir / "mecabrc").exists()
+        return _unidic_ready()
 
     def synthesize_one(self, sentence: str, out: Path) -> Path | None:
         """Read one sentence into ``out``. None when it has no phonemes."""
@@ -190,5 +230,11 @@ class KokoroTTSEngine:
         return write_pcm16(pcm, out)
 
     def synthesize(self, reading: str, out: Path, on_progress: ProgressFn | None) -> Path:
-        """Read ``reading`` one sentence at a time into the mono 16-bit wav ``out``."""
+        """Read ``reading`` one sentence at a time into the mono 16-bit wav ``out``.
+
+        The model, the voice and UniDic are downloaded first when they are missing.
+        """
+        if not self._downloaded:
+            self._backend.download()
+            self._downloaded = True
         return synthesize_sentences(reading, out, self.synthesize_one, on_progress)

@@ -49,3 +49,6 @@ docs/design.md
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# uv bundled with the desktop app (scripts/fetch_uv.mjs)
+desktop/resources/uv/
