@@ -16,6 +16,7 @@ from ehon.config import Settings
 from ehon.models.factory import Engines, get_engines
 from ehon.pipeline.book import needs_plan, plan_book
 from ehon.pipeline.progress import PLAN_STAGE, STAGES, EventFn, ProgressTracker, Stage
+from ehon.reading.kana import HIRAGANA_AGES, KANA_AGES, has_kanji, space_words, to_kana
 from ehon.reading.pipeline import generate_reading
 from ehon.schemas import Book, Page
 from ehon.storage.books import BookStore
@@ -112,11 +113,29 @@ def _story(run: _Run, on_progress: Progress) -> None:
     run.page.image_prompt = draft.image_prompt
 
 
+KANJI_LEFT_WARNING = "かなにできない漢字が本文に残っています。本文を書き直してください。"
+
+
 def _reading(run: _Run, on_progress: Progress) -> None:
+    """Make the reading and the furigana of the page.
+
+    For 0 to 5 years, the text is written in kana with the furigana first and the
+    reading is made again from it, so the saved ruby is empty. The warnings of both
+    readings are kept, because a reading guessed for the first one is now the text.
+    """
+    age_range = run.book.age_range
     result = generate_reading(run.page.text)
+    warnings = list(result.warnings)
+    if age_range in KANA_AGES:
+        text = to_kana(space_words(run.page.text), result.ruby, age_range in HIRAGANA_AGES)
+        result = generate_reading(text)
+        run.page.text = text
+        warnings += result.warnings
+        if has_kanji(text):
+            warnings.append(KANJI_LEFT_WARNING)
     run.page.reading = result.reading
     run.page.ruby = result.ruby
-    run.page.warnings = result.warnings
+    run.page.warnings = list(dict.fromkeys(warnings))
 
 
 def _image(run: _Run, on_progress: Progress) -> None:

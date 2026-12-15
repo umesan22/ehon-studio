@@ -4,6 +4,7 @@ transformers and torch are in the optional ``models`` group, so they are importe
 only inside the functions that load and run the model.
 """
 
+import re
 from collections.abc import Callable
 from typing import Annotated, Any, Protocol
 
@@ -13,6 +14,7 @@ from ehon.models import prompts
 from ehon.models.age_rules import AGE_RULES, count_chars
 from ehon.models.base import BookPlan, PageDraft, ProgressFn
 from ehon.models.manager import ModelManager
+from ehon.reading.kana import HIRAGANA_AGES, KANA_AGES
 from ehon.schemas import AgeRange, Book
 
 MODEL_ID = "Qwen/Qwen3-4B-Instruct-2507"
@@ -49,6 +51,12 @@ class StoryError(RuntimeError):
 
 class _InvalidOutput(ValueError):
     """An output that cannot be used. The message is shown to the LLM on retry."""
+
+
+# Half width and full width letters. Furigana cannot turn them into kana.
+_ALPHABET = re.compile(r"[A-Za-zＡ-Ｚａ-ｚ]")
+# The same two or more kana twice in a row, such as ぽつぽつ or ワンワン.
+_REPEATED_KANA = re.compile(r"([ぁ-ゖァ-ヺ][ぁ-ゖァ-ヺー]+)\1")
 
 
 # A string that is not empty after leading and trailing whitespace is removed.
@@ -107,7 +115,20 @@ def _parse_page(output: str, age_range: AgeRange) -> PageDraft:
     chars = count_chars(text)
     if chars > limit:
         raise _InvalidOutput(f"本文が{chars}文字あり、上限の{limit}文字を超えている")
-    return PageDraft(text=text, image_prompt=finish_image_prompt(page.image_prompt))
+    draft = PageDraft(text=text, image_prompt=finish_image_prompt(page.image_prompt))
+    if age_range not in KANA_AGES:
+        return draft
+    if _ALPHABET.search(text):
+        script = "ひらがな" if age_range in HIRAGANA_AGES else "ひらがなとカタカナ"
+        raise _InvalidOutput(f"本文にアルファベットがある。{script}だけで書く")
+    return draft
+
+
+def _page_shortfall(draft: PageDraft, age_range: AgeRange) -> str | None:
+    """Why a usable page should still be written again, or None when it is fine."""
+    if age_range in HIRAGANA_AGES and not _REPEATED_KANA.search(draft.text):
+        return "擬音やくり返しの語がない。「ぽつぽつ」のような擬音を入れる"
+    return None
 
 
 def _parse_plan(output: str) -> BookPlan:
@@ -225,17 +246,31 @@ class LocalStoryEngine:
         max_new_tokens: int,
         parse: Callable[[str], T],
         make_on_token: Callable[[], Callable[[str], None] | None],
+        shortfall: Callable[[T], str | None] = lambda _: None,
     ) -> T:
-        """Generate and parse; ask once more when the output cannot be used."""
+        """Generate and parse; ask once more when the output cannot be used.
+
+        ``shortfall`` gives a reason to ask again about a usable output. When no
+        attempt gives an output without one, the last usable output is used.
+        Without a usable output, StoryError is raised.
+        """
         user = prompt
         reason = ""
+        usable: T | None = None
         for _ in range(MAX_ATTEMPTS):
             output = self._generate(user, max_new_tokens, make_on_token(), system)
             try:
-                return parse(output)
+                result = parse(output)
             except _InvalidOutput as error:
                 reason = str(error)
-                user = prompts.retry_user_prompt(prompt, output, reason)
+            else:
+                short = shortfall(result)
+                if short is None:
+                    return result
+                usable, reason = result, short
+            user = prompts.retry_user_prompt(prompt, output, reason)
+        if usable is not None:
+            return usable
         raise StoryError(f"文章生成の出力を使えませんでした: {reason}")
 
     def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
@@ -272,6 +307,7 @@ class LocalStoryEngine:
             PAGE_MAX_NEW_TOKENS,
             lambda output: _parse_page(output, book.age_range),
             make_on_token,
+            lambda draft: _page_shortfall(draft, book.age_range),
         )
         if on_progress is not None:
             on_progress(total, total)

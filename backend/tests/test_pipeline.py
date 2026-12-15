@@ -3,12 +3,18 @@ from pathlib import Path
 import pytest
 
 from ehon.__main__ import main
-from ehon.models.base import ProgressFn
+from ehon.models.base import PageDraft, ProgressFn
 from ehon.models.factory import Engines
 from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
-from ehon.pipeline.page import StageError, generate_page, page_seed, regenerate_page
+from ehon.pipeline.page import (
+    KANJI_LEFT_WARNING,
+    StageError,
+    generate_page,
+    page_seed,
+    regenerate_page,
+)
 from ehon.pipeline.progress import ProgressEvent, ProgressTracker, stage_shares
-from ehon.schemas import ArtStyle, Book
+from ehon.schemas import AgeRange, ArtStyle, Book
 from ehon.storage.books import REFERENCE_IMAGE, BookStore
 
 
@@ -453,3 +459,78 @@ def test_generate_command_without_narration(
     assert book.pages[0].audio is None
     assert progress[-1] == "できあがりました 100%"
     assert not any(line.startswith("読み上げを録音しています") for line in progress)
+
+
+class TextStoryEngine(FakeStoryEngine):
+    """Writes ``text`` on every page."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
+        draft = super().write_page(book, page_index, on_progress)
+        return PageDraft(text=self.text, image_prompt=draft.image_prompt)
+
+
+def make_text_page(tmp_path: Path, text: str, age_range: AgeRange) -> tuple[BookStore, str]:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん", age_range=age_range)
+    engines = Engines(story=TextStoryEngine(text), image=FakeImageEngine(), tts=FakeTTSEngine())
+    generate_page(book.id, 1, store=store, engines=engines)
+    return store, book.id
+
+
+def test_page_for_3_to_5_is_saved_in_kana(tmp_path: Path) -> None:
+    text = "まるが 森に入りました。お花を みつけました。"
+
+    store, book_id = make_text_page(tmp_path, text, "3-5")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert page.text == "まるが もりに はいりました。おはなを みつけました。"
+    assert page.reading == "まるが もりに はいりました。おはなを みつけました。"
+    assert page.ruby == []
+    assert page.warnings == []
+
+
+def test_page_for_0_to_2_is_saved_in_hiragana(tmp_path: Path) -> None:
+    store, book_id = make_text_page(tmp_path, "パンが 3こ。ころころ。", "0-2")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    assert saved.pages[0].text == "ぱんが さんこ。ころころ。"
+    assert saved.pages[0].ruby == []
+
+
+def test_page_for_6_and_up_keeps_its_text(tmp_path: Path) -> None:
+    text = "まるが 森に入りました。お花を みつけました。"
+
+    store, book_id = make_text_page(tmp_path, text, "6-8")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    assert saved.pages[0].text == text
+    assert [r.surface for r in saved.pages[0].ruby] == ["森", "入り", "花"]
+
+
+def test_kanji_left_after_kana_adds_a_warning(tmp_path: Path) -> None:
+    store, book_id = make_text_page(tmp_path, "龘が 森に いた。", "3-5")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert page.status == "done"
+    assert page.text == "龘が もりに いた。"
+    assert page.warnings == [KANJI_LEFT_WARNING]
+
+
+def test_kana_page_keeps_the_warnings_of_the_first_reading(tmp_path: Path) -> None:
+    store, book_id = make_text_page(tmp_path, "今日は いい 天気です。", "3-5")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert page.text == "きょうは いい てんきです。"
+    assert page.ruby == []
+    assert page.warnings == ["今日: きょう（候補: きょう、こんにち）"]
