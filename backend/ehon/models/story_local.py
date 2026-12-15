@@ -6,7 +6,7 @@ only inside the functions that load and run the model.
 
 import re
 from collections.abc import Callable
-from typing import Annotated, Any, Protocol, cast
+from typing import Annotated, Any, Protocol
 
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 
@@ -51,17 +51,6 @@ class StoryError(RuntimeError):
 
 class _InvalidOutput(ValueError):
     """An output that cannot be used. The message is shown to the LLM on retry."""
-
-
-class _UnwantedOutput(_InvalidOutput):
-    """An output that can be used but breaks a softer rule.
-
-    The LLM is asked again, and ``result`` is used when the last attempt breaks it too.
-    """
-
-    def __init__(self, reason: str, result: object) -> None:
-        super().__init__(reason)
-        self.result = result
 
 
 # Half width and full width letters. Furigana cannot turn them into kana.
@@ -132,9 +121,14 @@ def _parse_page(output: str, age_range: AgeRange) -> PageDraft:
     if _ALPHABET.search(text):
         script = "ひらがな" if age_range in HIRAGANA_AGES else "ひらがなとカタカナ"
         raise _InvalidOutput(f"本文にアルファベットがある。{script}だけで書く")
-    if age_range in HIRAGANA_AGES and not _REPEATED_KANA.search(text):
-        raise _UnwantedOutput("擬音やくり返しの語がない。「ぽつぽつ」のような擬音を入れる", draft)
     return draft
+
+
+def _page_shortfall(draft: PageDraft, age_range: AgeRange) -> str | None:
+    """Why a usable page should still be written again, or None when it is fine."""
+    if age_range in HIRAGANA_AGES and not _REPEATED_KANA.search(draft.text):
+        return "擬音やくり返しの語がない。「ぽつぽつ」のような擬音を入れる"
+    return None
 
 
 def _parse_plan(output: str) -> BookPlan:
@@ -252,27 +246,31 @@ class LocalStoryEngine:
         max_new_tokens: int,
         parse: Callable[[str], T],
         make_on_token: Callable[[], Callable[[str], None] | None],
+        shortfall: Callable[[T], str | None] = lambda _: None,
     ) -> T:
         """Generate and parse; ask once more when the output cannot be used.
 
-        When no attempt gives a fully valid output, the last output that only
-        breaks a softer rule (_UnwantedOutput) is used. Without one, StoryError is
-        raised.
+        ``shortfall`` gives a reason to ask again about a usable output. When no
+        attempt gives an output without one, the last usable output is used.
+        Without a usable output, StoryError is raised.
         """
         user = prompt
         reason = ""
-        fallback: list[object] = []
+        usable: T | None = None
         for _ in range(MAX_ATTEMPTS):
             output = self._generate(user, max_new_tokens, make_on_token(), system)
             try:
-                return parse(output)
+                result = parse(output)
             except _InvalidOutput as error:
-                if isinstance(error, _UnwantedOutput):
-                    fallback = [error.result]
                 reason = str(error)
-                user = prompts.retry_user_prompt(prompt, output, reason)
-        if fallback:
-            return cast(T, fallback[0])
+            else:
+                short = shortfall(result)
+                if short is None:
+                    return result
+                usable, reason = result, short
+            user = prompts.retry_user_prompt(prompt, output, reason)
+        if usable is not None:
+            return usable
         raise StoryError(f"文章生成の出力を使えませんでした: {reason}")
 
     def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
@@ -309,6 +307,7 @@ class LocalStoryEngine:
             PAGE_MAX_NEW_TOKENS,
             lambda output: _parse_page(output, book.age_range),
             make_on_token,
+            lambda draft: _page_shortfall(draft, book.age_range),
         )
         if on_progress is not None:
             on_progress(total, total)
