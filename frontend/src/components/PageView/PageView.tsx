@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { bookFileUrl, editPageText, regeneratePage } from '../../api/books'
 import type { Page, RegenerateTarget } from '../../types'
 import AudioPlayer from '../AudioPlayer/AudioPlayer'
@@ -16,6 +16,8 @@ type Props = {
   revision: number
   initialJobId?: string
   onChanged: () => void
+  // Told whether the page is being saved or made again, and told false when the page goes away.
+  onBusyChange?: (index: number, busy: boolean) => void
 }
 
 type Job = {
@@ -23,7 +25,7 @@ type Job = {
   target: RegenerateTarget
 }
 
-function PageView({ bookId, page, revision, initialJobId, onChanged }: Props) {
+function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChange }: Props) {
   // The job that makes the page from the start counts as "all".
   const [jobs, setJobs] = useState<Job[]>(initialJobId ? [{ id: initialJobId, target: 'all' }] : [])
   const [busy, setBusy] = useState(false)
@@ -35,6 +37,13 @@ function PageView({ bookId, page, revision, initialJobId, onChanged }: Props) {
 
   const following = jobs.length > 0
   const hasAudio = page.audio !== null
+  const working = busy || following
+
+  useEffect(() => {
+    if (!onBusyChange) return
+    onBusyChange(page.index, working)
+    return () => onBusyChange(page.index, false)
+  }, [onBusyChange, page.index, working])
 
   function handleJobDone(): void {
     const rest = jobs.slice(1)

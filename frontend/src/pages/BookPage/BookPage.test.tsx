@@ -192,6 +192,72 @@ describe('BookPage', () => {
     expect(FakeEventSource.instances).toHaveLength(1)
   })
 
+  it('links to the PDF when every page is done', async () => {
+    const pages = [DONE_PAGE, { ...DONE_PAGE, index: 2 }]
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
+    renderBookPage()
+
+    const link = await screen.findByRole('link', { name: 'PDF で絵本をダウンロード' })
+    expect(link.getAttribute('href')).toBe(`${API_BASE}/books/b1/pdf`)
+    expect(screen.queryByText('すべてのページができると PDF にできます')).toBeNull()
+  })
+
+  it.each(['pending', 'running', 'failed'] as const)(
+    'cannot download the PDF while a page is %s',
+    async (status) => {
+      const pages = [DONE_PAGE, { ...PENDING_PAGE, index: 2, status }]
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
+      renderBookPage()
+      await screen.findByText('1 / 2')
+
+      expect(screen.queryByRole('link', { name: 'PDF で絵本をダウンロード' })).toBeNull()
+      const download = button('PDF で絵本をダウンロード')
+      expect(download.disabled).toBe(true)
+      expect(download.getAttribute('aria-describedby')).toBe(
+        screen.getByText('すべてのページができると PDF にできます').id,
+      )
+    },
+  )
+
+  it('cannot download the PDF while a page is made again', async () => {
+    const pages = [DONE_PAGE, { ...DONE_PAGE, index: 2 }]
+    const fetchMock = vi.fn<typeof fetch>((_input, init) =>
+      Promise.resolve(init?.method === 'POST' ? json({ job_id: 'j1' }, 202) : json(book(pages))),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    renderBookPage()
+    await screen.findByRole('link', { name: 'PDF で絵本をダウンロード' })
+
+    const first = screen.getByRole('article', { name: '1ページ' })
+    fireEvent.click(within(first).getByRole('button', { name: '絵を作り直す' }))
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+
+    expect(screen.queryByRole('link', { name: 'PDF で絵本をダウンロード' })).toBeNull()
+    expect(button('PDF で絵本をダウンロード').disabled).toBe(true)
+    expect(screen.queryByText('すべてのページができると PDF にできます')).toBeNull()
+
+    FakeEventSource.instances[0].emit('done')
+
+    expect(await screen.findByRole('link', { name: 'PDF で絵本をダウンロード' })).toBeDefined()
+  })
+
+  it('puts the PDF download beside the page navigator', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book([DONE_PAGE]))))
+    renderBookPage()
+    const link = await screen.findByRole('link', { name: 'PDF で絵本をダウンロード' })
+
+    const navigator = screen.getByRole('navigation', { name: 'ページ送り' })
+    expect(link.parentElement?.parentElement).toBe(navigator.parentElement)
+  })
+
+  it('cannot download the PDF of a book without pages', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book([]))))
+    renderBookPage()
+    await screen.findByRole('heading', { name: 'キツネの絵本' })
+
+    expect(button('PDF で絵本をダウンロード').disabled).toBe(true)
+  })
+
   it('has no button to make the next page', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book([DONE_PAGE]))))
     renderBookPage()

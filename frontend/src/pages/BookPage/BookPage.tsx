@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useParams } from 'react-router'
-import { getBook } from '../../api/books'
+import { bookPdfUrl, getBook } from '../../api/books'
 import PageNavigator from '../../components/PageNavigator/PageNavigator'
 import PageView from '../../components/PageView/PageView'
 import ProgressPanel from '../../components/ProgressPanel/ProgressPanel'
@@ -29,8 +29,20 @@ function BookPage() {
   const [failed, setFailed] = useState(false)
   const [revision, setRevision] = useState(0)
   const sectionRef = useRef<HTMLElement>(null)
+  const pdfNoteId = useId()
+  // The pages being saved or made again. Their files change, so no PDF is made meanwhile.
+  const [busyPages, setBusyPages] = useState<ReadonlySet<number>>(() => new Set())
 
   const reload = useCallback(() => setRevision((r) => r + 1), [])
+  const handleBusyChange = useCallback((index: number, busy: boolean) => {
+    setBusyPages((prev) => {
+      if (prev.has(index) === busy) return prev
+      const next = new Set(prev)
+      if (busy) next.add(index)
+      else next.delete(index)
+      return next
+    })
+  }, [])
 
   const total = book?.pages.length ?? 0
   const shown = Math.min(Math.max(current, 1), total)
@@ -69,6 +81,10 @@ function BookPage() {
   // state after a reload, when the job may be long gone.
   const bookJobId = started && book.pages.some((page) => isMaking(page.status)) ? started.jobId : undefined
 
+  // The server makes a PDF only of a book whose pages are all done and not being made again.
+  const finished = book.pages.length > 0 && book.pages.every((page) => page.status === 'done')
+  const canDownload = finished && busyPages.size === 0
+
   return (
     <section ref={sectionRef} className={styles.book}>
       <h2 className={styles.title}>{book.title || book.request_text}</h2>
@@ -80,10 +96,36 @@ function BookPage() {
       {book.pages.map((page, i) => (
         // Every page stays mounted, so a page keeps following its own job while another one is shown.
         <div key={page.index} hidden={i + 1 !== shown}>
-          <PageView bookId={book.id} page={page} revision={revision} onChanged={reload} />
+          <PageView
+            bookId={book.id}
+            page={page}
+            revision={revision}
+            onChanged={reload}
+            onBusyChange={handleBusyChange}
+          />
         </div>
       ))}
-      <PageNavigator current={shown} total={total} onMove={setCurrent} />
+      <div className={styles.footer}>
+        <PageNavigator current={shown} total={total} onMove={setCurrent} />
+        <div className={styles.download}>
+          {canDownload ? (
+            <a className={styles.downloadButton} href={bookPdfUrl(book.id)} download>
+              PDF で絵本をダウンロード
+            </a>
+          ) : (
+            <>
+              <button type="button" disabled aria-describedby={finished ? undefined : pdfNoteId}>
+                PDF で絵本をダウンロード
+              </button>
+              {!finished && (
+                <p id={pdfNoteId} className={styles.note}>
+                  すべてのページができると PDF にできます
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      </div>
     </section>
   )
 }

@@ -34,6 +34,11 @@ export function bookFileUrl(bookId: string, name: string, revision: number): str
   return `${API_BASE}/books/${encodeURIComponent(bookId)}/files/${encodeURIComponent(name)}?r=${revision}`
 }
 
+// The server answers with Content-Disposition: attachment, so a link to it downloads the PDF.
+export function bookPdfUrl(bookId: string): string {
+  return `${API_BASE}/books/${encodeURIComponent(bookId)}/pdf`
+}
+
 export async function editPageText(bookId: string, pageIndex: number, text: string): Promise<Page> {
   const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/pages/${pageIndex}`, {
     method: 'PATCH',
