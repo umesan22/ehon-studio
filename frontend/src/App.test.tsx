@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -59,6 +59,44 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: '読み方辞書' })).toBeDefined()
     expect(await screen.findByText('こぎつね')).toBeDefined()
     expect(fetchMock).toHaveBeenCalledWith(`${API_BASE}/dictionary`)
+  })
+
+  it('opens the books from the menu', async () => {
+    const book = {
+      id: 'aaaa0001',
+      title: 'こぎつねの ぼうけん',
+      request_text: 'キツネの絵本',
+      age_range: '3-5',
+      art_style: 'watercolor',
+      page_count: 5,
+      cover: null,
+      status: 'done',
+      created_at: '2026-12-16T12:00:00Z',
+    }
+    const fetchMock = vi.fn<typeof fetch>(async (input) =>
+      String(input).endsWith('/books')
+        ? new Response(JSON.stringify([book]), { status: 200 })
+        : new Response(JSON.stringify({ status: 'ok', version: '0.1.0' }), { status: 200 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    )
+
+    const menu = screen.getByRole('navigation', { name: 'メニュー' })
+    expect(within(menu).getAllByRole('link').map((link) => link.textContent)).toEqual([
+      '新しい絵本',
+      '作った絵本',
+      '読み方辞書',
+    ])
+    fireEvent.click(within(menu).getByRole('link', { name: '作った絵本' }))
+
+    expect(await screen.findByRole('heading', { name: '作った絵本' })).toBeDefined()
+    expect(await screen.findByRole('link', { name: /こぎつねの ぼうけん/ })).toBeDefined()
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE}/books`)
   })
 
   it('shows the setup page while the desktop app sets up', async () => {
