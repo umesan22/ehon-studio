@@ -32,8 +32,14 @@ def done_page(folder: Path, index: int, size: tuple[int, int] = (1024, 768)) -> 
     return Page(index=index, text="きつね", image=image, image_with_text=with_text, status="done")
 
 
-def make_book(pages: list[Page], **fields: object) -> Book:
-    return Book(id="abcd1234", request_text="キツネの絵本", pages=pages, **fields)  # type: ignore[arg-type]
+def make_book(pages: list[Page], title: str = "", reference_image: str | None = None) -> Book:
+    return Book(
+        id="abcd1234",
+        request_text="キツネの絵本",
+        pages=pages,
+        title=title,
+        reference_image=reference_image,
+    )
 
 
 def media_boxes(pdf: bytes) -> list[tuple[float, float]]:
@@ -54,9 +60,10 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     names: list[str] = []
     original = Image.open
 
-    def spy(path: Path, *args: object, **kwargs: object) -> Image.Image:
-        names.append(Path(path).name)
-        return original(path, *args, **kwargs)  # type: ignore[arg-type]
+    # pdf.py opens each file with a path only.
+    def spy(path: Path) -> Image.Image:
+        names.append(path.name)
+        return original(path)
 
     monkeypatch.setattr(Image, "open", spy)
     return names
