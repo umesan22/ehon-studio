@@ -3,6 +3,7 @@
 import re
 import threading
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from ehon.api import AppState, get_state
 from ehon.api.routes_reading import dictionary_paths
+from ehon.export.pdf import BookNotReadyError, build_book_pdf
 from ehon.pipeline.book import MAX_PAGES, MIN_PAGES, generate_book
 from ehon.pipeline.page import RegenerateTarget, regenerate_page
 from ehon.pipeline.progress import EventFn
@@ -21,6 +23,10 @@ router = APIRouter()
 State = Annotated[AppState, Depends(get_state)]
 # The only files of a book folder that are served: pictures, audio and the reference picture.
 FILE_NAME_PATTERN = re.compile(r"page_\d{3,}(?:\.png|_text\.png|\.wav)|reference\.png")
+
+# Left out of the name of a downloaded file: path separators, characters Windows
+# does not allow and control characters.
+_UNSAFE_FILE_NAME_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')
 
 # Two requests must not both start making the pages of the same book.
 _generate_lock = threading.Lock()
@@ -178,3 +184,35 @@ def get_file(book_id: str, name: str, state: State) -> FileResponse:
         raise HTTPException(status_code=404, detail="file not found")
     # A page made again keeps its file names, so the browser must not reuse an old copy.
     return FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
+def _pdf_disposition(book: Book) -> str:
+    """attachment with an ASCII name for old clients and the title for the others."""
+    title = _UNSAFE_FILE_NAME_CHARS.sub("", book.title or book.request_text).strip() or (
+        f"ehon-{book.id}"
+    )
+    return f"attachment; filename=\"ehon-{book.id}.pdf\"; filename*=UTF-8''{quote(title)}.pdf"
+
+
+@router.get("/books/{book_id}/pdf")
+def get_pdf(book_id: str, state: State) -> Response:
+    """A PDF of the book: a cover, then every page's picture with text.
+
+    409 when the book has no pages, a page that is not done or has no picture
+    with text, or a job of one of its pages is left. page_lock is held while the
+    book is read and the PDF is made: a job is counted under it before it starts,
+    so no job writes a picture while the PDF reads it.
+    """
+    with state.page_lock:
+        book = _book(state, book_id)
+        if any(key[0] == book_id for key in state.page_jobs):
+            raise HTTPException(status_code=409, detail="book is being generated")
+        try:
+            pdf = build_book_pdf(book, state.store.book_dir(book.id))
+        except BookNotReadyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": _pdf_disposition(book), "Cache-Control": "no-store"},
+    )

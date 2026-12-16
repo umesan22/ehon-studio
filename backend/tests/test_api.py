@@ -21,7 +21,7 @@ from ehon.api.routes_system import (
 )
 from ehon.config import Settings
 from ehon.pipeline.progress import EventFn, ProgressEvent
-from ehon.schemas import Page, PageStatus
+from ehon.schemas import Book, Page, PageStatus
 from ehon.storage.books import BookStore
 
 TIMEOUT = 5.0
@@ -545,6 +545,103 @@ def test_files_are_not_reused_by_the_browser(client: TestClient) -> None:
 
 def test_files_of_unknown_book_is_404(client: TestClient) -> None:
     assert client.get("/books/0000abcd/files/page_001.png").status_code == 404
+
+
+# PDF
+
+
+def test_pdf_of_a_finished_book(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+
+    response = client.get(f"/books/{book['id']}/pdf")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content.startswith(b"%PDF")
+    # The cover and three pages.
+    assert b"/Count 4" in response.content
+
+
+def test_pdf_is_downloaded_with_the_title_as_its_name(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    store = BookStore(data_dir)
+    saved = store.get(book["id"])
+    assert saved is not None
+    saved.title = "きつね/の さんぽ"
+    store.save_book(saved)
+
+    disposition = client.get(f"/books/{book['id']}/pdf").headers["content-disposition"]
+
+    assert disposition == (
+        f'attachment; filename="ehon-{book["id"]}.pdf"; '
+        "filename*=UTF-8''%E3%81%8D%E3%81%A4%E3%81%AD%E3%81%AE%20%E3%81%95%E3%82%93%E3%81%BD.pdf"
+    )
+
+
+def test_pdf_of_a_book_without_pages_is_409(client: TestClient) -> None:
+    book = create_book(client)
+    assert client.get(f"/books/{book['id']}/pdf").status_code == 409
+
+
+@pytest.mark.parametrize("status", ["pending", "running", "failed"])
+def test_pdf_of_an_unfinished_book_is_409(
+    client: TestClient, data_dir: Path, status: PageStatus
+) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    store = BookStore(data_dir)
+    saved = store.get(book["id"])
+    assert saved is not None
+    page = saved.pages[1]
+    page.status = status
+    store.save_page(book["id"], page)
+
+    assert client.get(f"/books/{book['id']}/pdf").status_code == 409
+
+
+def test_pdf_while_a_page_is_made_again_is_409(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    release = block_jobs(client)
+    job = client.post(f"/books/{book['id']}/pages/1/regenerate", json={"target": "image"}).json()
+    try:
+        response = client.get(f"/books/{book['id']}/pdf")
+        assert response.status_code == 409
+        assert response.json()["detail"] == "book is being generated"
+    finally:
+        release.set()
+    assert read_events(client, job["job_id"])[-1]["stage"] == "done"
+    assert client.get(f"/books/{book['id']}/pdf").status_code == 200
+
+
+def test_pdf_is_made_holding_the_page_lock(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    app = client.app
+    assert isinstance(app, FastAPI)
+    state = app.state.ehon
+    assert isinstance(state, AppState)
+    held: list[bool] = []
+
+    def fake_build(book: Book, folder: Path) -> bytes:
+        held.append(state.page_lock.locked())
+        return b"%PDF-fake"
+
+    monkeypatch.setattr("ehon.api.routes_books.build_book_pdf", fake_build)
+
+    response = client.get(f"/books/{book['id']}/pdf")
+
+    assert response.status_code == 200
+    assert held == [True]
+
+
+def test_pdf_of_unknown_book_is_404(client: TestClient) -> None:
+    assert client.get("/books/0000abcd/pdf").status_code == 404
 
 
 # Reading and dictionaries
