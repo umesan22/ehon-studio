@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from ehon.api import AppState
 from ehon.api.app import create_app
@@ -26,7 +28,13 @@ from ehon.storage.books import BookStore
 
 TIMEOUT = 5.0
 
-BOOK_DEFAULTS = {"age_range": "3-5", "art_style": "watercolor", "narration": True, "page_count": 5}
+BOOK_DEFAULTS = {
+    "age_range": "3-5",
+    "art_style": "watercolor",
+    "narration": True,
+    "page_count": 5,
+    "aspect": "landscape",
+}
 
 
 @pytest.fixture
@@ -102,6 +110,69 @@ def test_create_book_with_a_wrong_page_count_is_422(client: TestClient, page_cou
 def test_create_book_with_unknown_style_is_422(client: TestClient) -> None:
     response = client.post("/books", json={"request_text": "キツネ", "art_style": "pixel"})
     assert response.status_code == 422
+
+
+def test_create_book_with_unknown_aspect_is_422(client: TestClient) -> None:
+    response = client.post("/books", json={"request_text": "キツネ", "aspect": "square"})
+    assert response.status_code == 422
+
+
+def picture_size(data_dir: Path, book_id: str, name: str) -> tuple[int, int]:
+    with Image.open(data_dir / "books" / book_id / name) as picture:
+        return picture.size
+
+
+def test_portrait_book_draws_every_picture_tall(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, aspect="portrait", page_count=3)
+    assert book["aspect"] == "portrait"
+
+    make_pages(client, book["id"])
+
+    saved = client.get(f"/books/{book['id']}").json()
+    assert saved["aspect"] == "portrait"
+    names = [saved["reference_image"]]
+    for page in saved["pages"]:
+        names += [page["image"], page["image_with_text"]]
+    assert len(names) == 7
+    for name in names:
+        assert picture_size(data_dir, book["id"], name) == (768, 1024)
+
+
+def test_landscape_book_draws_every_picture_wide(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+
+    make_pages(client, book["id"])
+
+    saved = client.get(f"/books/{book['id']}").json()
+    assert picture_size(data_dir, book["id"], saved["reference_image"]) == (1024, 768)
+    for page in saved["pages"]:
+        assert picture_size(data_dir, book["id"], page["image_with_text"]) == (1024, 768)
+
+
+def test_book_saved_without_aspect_is_landscape(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client)
+    path = data_dir / "books" / book["id"] / "book.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["aspect"]
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    assert client.get(f"/books/{book['id']}").json()["aspect"] == "landscape"
+
+
+@pytest.mark.parametrize("target", ["image", "all"])
+def test_regenerated_picture_of_portrait_book_stays_tall(
+    client: TestClient, data_dir: Path, target: str
+) -> None:
+    book = create_book(client, aspect="portrait", page_count=3)
+    make_pages(client, book["id"])
+    for name in ("page_001.png", "page_001_text.png"):
+        (data_dir / "books" / book["id"] / name).unlink()
+
+    job = client.post(f"/books/{book['id']}/pages/1/regenerate", json={"target": target}).json()
+    assert read_events(client, job["job_id"])[-1]["stage"] == "done"
+
+    for name in ("page_001.png", "page_001_text.png"):
+        assert picture_size(data_dir, book["id"], name) == (768, 1024)
 
 
 def test_get_book(client: TestClient) -> None:
@@ -562,6 +633,20 @@ def test_pdf_of_a_finished_book(client: TestClient) -> None:
     assert response.content.startswith(b"%PDF")
     # The cover and three pages.
     assert b"/Count 4" in response.content
+
+
+def test_pdf_of_a_portrait_book_has_portrait_a4_sheets(client: TestClient) -> None:
+    book = create_book(client, aspect="portrait", page_count=3)
+    make_pages(client, book["id"])
+
+    response = client.get(f"/books/{book['id']}/pdf")
+
+    assert response.status_code == 200
+    boxes = re.findall(rb"/MediaBox \[ 0 0 ([\d.]+) ([\d.]+) \]", response.content)
+    assert len(boxes) == 4
+    for width, height in boxes:
+        # A4 portrait in points.
+        assert (float(width), float(height)) == pytest.approx((595.28, 841.89), abs=1.0)
 
 
 def test_pdf_is_downloaded_with_the_title_as_its_name(client: TestClient, data_dir: Path) -> None:

@@ -200,6 +200,7 @@ def _image(run: PageRun, on_progress: Progress) -> None:
         out,
         page_seed(book.id, page.index),
         on_progress,
+        book.aspect,
     )
     page.image = out.name
 

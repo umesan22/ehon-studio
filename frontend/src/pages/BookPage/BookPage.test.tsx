@@ -67,6 +67,7 @@ function book(pages: Page[]): Book {
     art_style: 'watercolor',
     narration: true,
     page_count: pages.length,
+    aspect: 'landscape',
     title: '',
     character_sheet: '',
     synopsis: '',

@@ -12,12 +12,10 @@ from ehon import __main__ as cli
 from ehon.models import image_flux
 from ehon.models.image_flux import (
     ALLOW_PATTERNS,
-    HEIGHT,
     IMAGE_MODEL_NAME,
     MODEL_ID,
     STEPS,
     TEXT_MODEL_NAME,
-    WIDTH,
     DiffusersBackend,
     FluxImageEngine,
     build_prompt,
@@ -25,7 +23,7 @@ from ehon.models.image_flux import (
     select_device,
 )
 from ehon.models.manager import ModelManager
-from ehon.schemas import ArtStyle
+from ehon.schemas import IMAGE_SIZES, ArtStyle, Aspect
 
 STYLES = {"watercolor": "soft watercolor picture book", "crayon": "crayon drawing"}
 
@@ -138,6 +136,7 @@ def test_builds_prompt_from_style_and_reports_four_steps(tmp_path: Path) -> None
         out,
         7,
         lambda done, total: steps.append((done, total)),
+        "landscape",
     )
 
     assert result == out
@@ -147,19 +146,32 @@ def test_builds_prompt_from_style_and_reports_four_steps(tmp_path: Path) -> None
     ]
     assert steps == [(1, 4), (2, 4), (3, 4), (4, 4)]
     (call,) = backend.image.calls
-    assert call["width"] == WIDTH == 1024
-    assert call["height"] == HEIGHT == 768
+    assert (call["width"], call["height"]) == (1024, 768)
     assert call["num_inference_steps"] == STEPS == 4
     assert call["guidance_scale"] == 1.0
     assert call["generator"] == ("generator", 7)
     assert call["image"] is None
 
 
+@pytest.mark.parametrize(
+    ("aspect", "size"), [("landscape", (1024, 768)), ("portrait", (768, 1024))]
+)
+def test_draws_at_size_of_aspect(tmp_path: Path, aspect: Aspect, size: tuple[int, int]) -> None:
+    engine, backend, _ = make_engine()
+
+    engine.generate("a fox", "watercolor", None, tmp_path / "p.png", 0, None, aspect)
+
+    (call,) = backend.image.calls
+    assert (call["width"], call["height"]) == size == IMAGE_SIZES[aspect]
+
+
 def test_passes_reference_image(tmp_path: Path) -> None:
     engine, backend, _ = make_engine()
     reference = tmp_path / "reference.png"
 
-    engine.generate("a fox by a river", "crayon", reference, tmp_path / "p.png", 3, None)
+    engine.generate(
+        "a fox by a river", "crayon", reference, tmp_path / "p.png", 3, None, "landscape"
+    )
 
     (call,) = backend.image.calls
     assert call["image"] == ("reference", reference)
@@ -172,7 +184,13 @@ def test_opens_reference_before_loading_any_model(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError):
         engine.generate(
-            "a fox", "watercolor", tmp_path / "missing.png", tmp_path / "p.png", 0, None
+            "a fox",
+            "watercolor",
+            tmp_path / "missing.png",
+            tmp_path / "p.png",
+            0,
+            None,
+            "landscape",
         )
 
     assert "load_text" not in backend.events
@@ -182,7 +200,7 @@ def test_opens_reference_before_loading_any_model(tmp_path: Path) -> None:
 def test_encodes_before_drawing_and_passes_embeddings(tmp_path: Path) -> None:
     engine, backend, _ = make_engine()
 
-    engine.generate("a fox", "watercolor", None, tmp_path / "p.png", 0, None)
+    engine.generate("a fox", "watercolor", None, tmp_path / "p.png", 0, None, "landscape")
 
     assert backend.events == [
         "load_text",
@@ -204,8 +222,8 @@ def test_never_holds_text_encoder_and_transformer_together(
     held: list[list[str]] = []
     backend.before_load_image = lambda: held.append(manager.loaded)
 
-    engine.generate("a fox", "watercolor", None, tmp_path / "1.png", 0, None)
-    engine.generate("a fox", "watercolor", None, tmp_path / "2.png", 1, None)
+    engine.generate("a fox", "watercolor", None, tmp_path / "1.png", 0, None, "landscape")
+    engine.generate("a fox", "watercolor", None, tmp_path / "2.png", 1, None, "landscape")
 
     assert held == [[], []]
     # The second picture releases the transformer before loading the text encoder.
@@ -220,7 +238,7 @@ def test_same_input_and_seed_give_same_call(tmp_path: Path) -> None:
     reference = tmp_path / "reference.png"
 
     for name in ("a.png", "b.png"):
-        engine.generate("a fox", "crayon", reference, tmp_path / name, 42, None)
+        engine.generate("a fox", "crayon", reference, tmp_path / name, 42, None, "landscape")
 
     first, second = (
         {key: value for key, value in call.items() if key != "callback_on_step_end"}
@@ -255,7 +273,7 @@ def test_runs_without_torch_and_diffusers(monkeypatch: pytest.MonkeyPatch, tmp_p
         monkeypatch.setitem(sys.modules, name, None)
     engine, _, _ = make_engine()
 
-    engine.generate("a fox", "watercolor", None, tmp_path / "p.png", 0, None)
+    engine.generate("a fox", "watercolor", None, tmp_path / "p.png", 0, None, "landscape")
 
 
 def test_image_command_with_fake_models(

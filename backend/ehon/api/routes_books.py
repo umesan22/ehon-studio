@@ -16,7 +16,7 @@ from ehon.pipeline.book import MAX_PAGES, MIN_PAGES, generate_book
 from ehon.pipeline.page import RegenerateTarget, regenerate_page
 from ehon.pipeline.progress import EventFn
 from ehon.reading.pipeline import generate_reading
-from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Book, BookSummary, Page
+from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Aspect, Book, BookSummary, Page
 
 router = APIRouter()
 
@@ -39,6 +39,7 @@ class CreateBookRequest(BaseModel):
     narration: bool = True
     # strict: 3.5 or "5" is not a page count.
     page_count: Annotated[int, Field(strict=True, ge=MIN_PAGES, le=MAX_PAGES)] = DEFAULT_PAGE_COUNT
+    aspect: Aspect = "landscape"
 
 
 class EditPageRequest(BaseModel):
@@ -71,6 +72,7 @@ def _page(book: Book, index: int) -> Page:
 def create_book(body: CreateBookRequest, state: State) -> Book:
     book = state.store.create(body.request_text, body.age_range, body.art_style, body.narration)
     book.page_count = body.page_count
+    book.aspect = body.aspect
     state.store.save_book(book)
     return book
 

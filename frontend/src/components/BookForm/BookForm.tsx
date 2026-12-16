@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from 'react'
-import type { AgeRange, ArtStyle, CreateBookRequest } from '../../types'
+import type { AgeRange, ArtStyle, Aspect, CreateBookRequest } from '../../types'
 
 // Keep the hints in sync with AGE_RULES in backend/ehon/models/age_rules.py.
 const AGE_OPTIONS: { value: AgeRange; label: string; hint: string }[] = [
@@ -17,6 +17,11 @@ const STYLE_OPTIONS: { value: ArtStyle; label: string }[] = [
   { value: 'paper_cutout', label: '切り絵' },
   { value: 'anime', label: 'アニメ風' },
   { value: 'oil', label: '油絵風' },
+]
+
+const ASPECT_OPTIONS: { value: Aspect; label: string }[] = [
+  { value: 'landscape', label: '横長（4:3）' },
+  { value: 'portrait', label: '縦長（3:4）' },
 ]
 
 // Mirrors MIN_PAGES, MAX_PAGES and DEFAULT_PAGE_COUNT in the backend (pipeline/book.py, schemas.py).
@@ -43,6 +48,7 @@ function BookForm({ onSubmit }: Props) {
   const [ageRange, setAgeRange] = useState<AgeRange>('3-5')
   const [artStyle, setArtStyle] = useState<ArtStyle>('watercolor')
   const [narration, setNarration] = useState(true)
+  const [aspect, setAspect] = useState<Aspect>('landscape')
   // Kept as typed, so a wrong value can be shown and checked on submit.
   const [pageCount, setPageCount] = useState(String(DEFAULT_PAGE_COUNT))
   const [error, setError] = useState<string | null>(null)
@@ -70,6 +76,7 @@ function BookForm({ onSubmit }: Props) {
         art_style: artStyle,
         narration,
         page_count: pages,
+        aspect,
       })
     } catch {
       setError(FAILED_MESSAGE)
@@ -128,6 +135,15 @@ function BookForm({ onSubmit }: Props) {
           onChange={(e) => setPageCount(e.target.value)}
         />
       </div>
+      <fieldset>
+        <legend>絵の向き</legend>
+        {ASPECT_OPTIONS.map((o) => (
+          <label key={o.value}>
+            <input type="radio" name="aspect" checked={aspect === o.value} onChange={() => setAspect(o.value)} />
+            {o.label}
+          </label>
+        ))}
+      </fieldset>
       <fieldset>
         <legend>読み上げ</legend>
         <label>

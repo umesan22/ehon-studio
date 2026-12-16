@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400">
+  <rect width="300" height="400" fill="#f6ecd6"/>
+  <circle cx="230" cy="70" r="30" fill="#f2b544"/>
+  <path d="M0 260 Q80 220 160 250 T300 240 V400 H0Z" fill="#9cbf8a"/>
+  <path d="M50 260 L80 130 L110 260Z" fill="#5f8c6a"/>
+  <rect x="76" y="260" width="8" height="20" fill="#7a5a3a"/>
+  <rect y="300" width="300" height="100" fill="#ffffff" fill-opacity="0.7"/>
+  <text x="150" y="356" font-size="20" text-anchor="middle" fill="#222222">たてながの え</text>
+</svg>

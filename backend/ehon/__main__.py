@@ -98,12 +98,12 @@ def run_tts(reading: str, engine_name: str, out: Path) -> None:
 
 
 def run_image(prompt: str, style: ArtStyle, out: Path, seed: int, reference: Path | None) -> None:
-    """Draw one illustration to ``out``, printing each finished step to stderr."""
+    """Draw one landscape illustration to ``out``, printing each finished step to stderr."""
 
     def on_step(done: int, total: int) -> None:
         sys.stderr.write(f"step {done}/{total}\n")
 
-    path = _image_engine().generate(prompt, style, reference, out, seed, on_step)
+    path = _image_engine().generate(prompt, style, reference, out, seed, on_step, "landscape")
     sys.stdout.write(f"{path}\n")
 
 

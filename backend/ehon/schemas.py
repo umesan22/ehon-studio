@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 AgeRange = Literal["0-2", "3-5", "6-8", "9-11", "12+"]
 ArtStyle = Literal["watercolor", "crayon", "colored_pencil", "paper_cutout", "anime", "oil"]
 PageStatus = Literal["pending", "running", "done", "failed"]
+Aspect = Literal["landscape", "portrait"]
+IMAGE_SIZES: dict[Aspect, tuple[int, int]] = {"landscape": (1024, 768), "portrait": (768, 1024)}
 DEFAULT_PAGE_COUNT = 5
 
 
@@ -51,6 +53,8 @@ class Book(BaseModel):
     narration: bool = True
     # Pages the book is made with. A book saved before it was added keeps its pages as they are.
     page_count: int = DEFAULT_PAGE_COUNT
+    # A book saved before it was added is landscape, the only aspect it could have.
+    aspect: Aspect = "landscape"
     title: str = ""
     character_sheet: str = ""
     synopsis: str = ""

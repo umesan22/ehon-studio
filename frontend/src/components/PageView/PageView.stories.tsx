@@ -95,6 +95,12 @@ export const WithoutAudio: Story = {
   beforeEach: fakeServer(NO_AUDIO),
 }
 
+export const Portrait: Story = {
+  name: '縦長の絵',
+  args: { page: { ...NO_AUDIO, image: 'page_002.svg', image_with_text: 'page_002_text.svg' } },
+  beforeEach: fakeServer(NO_AUDIO),
+}
+
 export const Warnings: Story = {
   name: '読み方の確認',
   args: { page: { ...PAGE, warnings: ['方', '今日'] } },

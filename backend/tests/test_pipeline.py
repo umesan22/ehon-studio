@@ -15,7 +15,7 @@ from ehon.pipeline.page import (
     regenerate_page,
 )
 from ehon.pipeline.progress import ProgressEvent, ProgressTracker, stage_shares
-from ehon.schemas import AgeRange, ArtStyle, Book
+from ehon.schemas import AgeRange, ArtStyle, Aspect, Book
 from ehon.storage.books import REFERENCE_IMAGE, BookStore
 
 
@@ -35,6 +35,7 @@ class FlakyImageEngine(FakeImageEngine):
         out: Path,
         seed: int,
         on_step: ProgressFn | None,
+        aspect: Aspect,
     ) -> Path:
         self.calls += 1
         self.seeds.append(seed)
@@ -43,7 +44,7 @@ class FlakyImageEngine(FakeImageEngine):
                 on_step(1, 4)
                 on_step(2, 4)
             raise RuntimeError("out of memory")
-        return super().generate(prompt, style, reference, out, seed, on_step)
+        return super().generate(prompt, style, reference, out, seed, on_step, aspect)
 
 
 class CountingTTSEngine(FakeTTSEngine):

@@ -118,10 +118,10 @@ def test_band_is_70_percent_white(tmp_path: Path) -> None:
         assert image.getpixel((0, 300)) == (178, 178, 178)
 
 
-@pytest.mark.parametrize("size", [(1024, 1024), (1024, 768)])
+@pytest.mark.parametrize("size", [(1024, 1024), (1024, 768), (768, 1024)])
 @pytest.mark.parametrize("show_ruby", [True, False])
 def test_200_characters_fit_in_band(tmp_path: Path, size: tuple[int, int], show_ruby: bool) -> None:
-    # Real and fake pictures are 1024x768 (image_flux.WIDTH/HEIGHT, fakes.FAKE_IMAGE_SIZE).
+    # Real and fake pictures are 1024x768 or 768x1024 (schemas.IMAGE_SIZES).
     width, height = size
     text = LONG_TEXT[:200]
     assert len(text) == 200

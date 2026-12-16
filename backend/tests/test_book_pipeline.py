@@ -15,7 +15,7 @@ from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
 from ehon.pipeline.book import generate_book, reference_seed
 from ehon.pipeline.page import StageError, generate_page, page_seed, regenerate_page
 from ehon.pipeline.progress import PLAN_SHARE, ProgressEvent, stage_shares
-from ehon.schemas import AgeRange, ArtStyle, Book, Page
+from ehon.schemas import AgeRange, ArtStyle, Aspect, Book, Page
 from ehon.storage.books import REFERENCE_IMAGE, BookStore
 
 
@@ -59,11 +59,12 @@ class RecordingImageEngine(FakeImageEngine):
         out: Path,
         seed: int,
         on_step: ProgressFn | None,
+        aspect: Aspect,
     ) -> Path:
         self.calls.append(ImageCall(prompt, reference, out, seed))
         if len(self.calls) <= self.failures:
             raise RuntimeError("out of memory")
-        return super().generate(prompt, style, reference, out, seed, on_step)
+        return super().generate(prompt, style, reference, out, seed, on_step, aspect)
 
 
 def make_engines(
@@ -409,11 +410,12 @@ class LoggedImageEngine(RecordingImageEngine):
         out: Path,
         seed: int,
         on_step: ProgressFn | None,
+        aspect: Aspect,
     ) -> Path:
         self.log.calls.append(f"image {out.name}")
         if out.name in self.failing:
             raise RuntimeError("out of memory")
-        return super().generate(prompt, style, reference, out, seed, on_step)
+        return super().generate(prompt, style, reference, out, seed, on_step, aspect)
 
 
 class LoggedTTSEngine(FakeTTSEngine):

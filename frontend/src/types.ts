@@ -4,6 +4,8 @@ export type AgeRange = '0-2' | '3-5' | '6-8' | '9-11' | '12+'
 
 export type ArtStyle = 'watercolor' | 'crayon' | 'colored_pencil' | 'paper_cutout' | 'anime' | 'oil'
 
+export type Aspect = 'landscape' | 'portrait'
+
 export type PageStatus = 'pending' | 'running' | 'done' | 'failed'
 
 export type Ruby = {
@@ -34,6 +36,7 @@ export type Book = {
   art_style: ArtStyle
   narration: boolean
   page_count: number
+  aspect: Aspect
   title: string
   character_sheet: string
   synopsis: string
@@ -62,6 +65,7 @@ export type CreateBookRequest = {
   art_style: ArtStyle
   narration: boolean
   page_count: number
+  aspect: Aspect
 }
 
 // Mirrors backend/ehon/pipeline/progress.py.
