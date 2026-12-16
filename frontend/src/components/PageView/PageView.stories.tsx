@@ -128,3 +128,8 @@ export const RegenerateFails: Story = {
   name: '作り直しを始められない',
   beforeEach: fakeServer(PAGE, { regenerateStatus: 409 }),
 }
+
+export const ReadOnly: Story = {
+  name: 'サンプル（見るだけ）',
+  args: { page: { ...PAGE, warnings: ['方'] }, readOnly: true },
+}

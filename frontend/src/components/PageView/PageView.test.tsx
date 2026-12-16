@@ -379,4 +379,16 @@ describe('PageView', () => {
     lastSource().emit('done')
     expect(onChanged).toHaveBeenCalledTimes(1)
   })
+
+  it('shows only the picture, the text and the audio when read only', () => {
+    const page: Page = { ...PAGE, warnings: ['方'] }
+    render(<PageView bookId="b1" page={page} revision={0} onChanged={vi.fn<() => void>()} readOnly />)
+
+    expect(screen.getByRole('img')).toBeDefined()
+    expect(screen.getByText(PAGE.text)).toBeDefined()
+    expect(screen.getByRole('button', { name: '読み上げを聞く' })).toBeDefined()
+    expect(screen.queryByRole('button', { name: '本文を編集' })).toBeNull()
+    expect(screen.queryByText('読み方を確認してください')).toBeNull()
+    expect(screen.queryByLabelText('作り直し')).toBeNull()
+  })
 })

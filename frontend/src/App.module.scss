@@ -68,3 +68,13 @@
     color: var(--danger);
   }
 }
+
+.sampleNotice {
+  margin: -16px 0 28px;
+  padding: 10px 16px;
+  border: 1px solid var(--note-line);
+  border-radius: var(--radius);
+  background: var(--note);
+  font-weight: 700;
+  text-align: center;
+}

@@ -7,6 +7,7 @@ import { API_BASE } from './api/client'
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   delete window.ehon
 })
 
@@ -116,5 +117,27 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: 'えほんスタジオの準備' })).toBeDefined()
     expect(screen.queryByRole('navigation', { name: 'メニュー' })).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('shows only the samples with VITE_STATIC_SAMPLES=1', async () => {
+    vi.stubEnv('VITE_STATIC_SAMPLES', '1')
+    vi.resetModules()
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('[]', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { default: StaticApp } = await import('./App')
+
+    render(
+      <MemoryRouter>
+        <StaticApp />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('これは生成済みのサンプルです')).toBeDefined()
+    expect(await screen.findByText('サンプルの絵本はまだありません')).toBeDefined()
+    expect(screen.queryByRole('link', { name: '新しい絵本' })).toBeNull()
+    expect(screen.queryByRole('link', { name: '読み方辞書' })).toBeNull()
+    expect(screen.queryByText('サーバーに接続しました')).toBeNull()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('samples/index.json')
   })
 })
