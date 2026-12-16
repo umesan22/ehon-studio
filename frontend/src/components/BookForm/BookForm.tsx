@@ -1,5 +1,6 @@
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useEffect, useId, useState } from 'react'
 import type { AgeRange, ArtStyle, Aspect, CreateBookRequest } from '../../types'
+import styles from './BookForm.module.scss'
 
 // Keep the hints in sync with AGE_RULES in backend/ehon/models/age_rules.py.
 const AGE_OPTIONS: { value: AgeRange; label: string; hint: string }[] = [
@@ -53,7 +54,18 @@ function BookForm({ onSubmit }: Props) {
   const [pageCount, setPageCount] = useState(String(DEFAULT_PAGE_COUNT))
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const ageHint = AGE_OPTIONS.find((o) => o.value === ageRange)?.hint
+  const [ageHelpOpen, setAgeHelpOpen] = useState(false)
+  const ageHelpId = useId()
+
+  // Esc closes the tooltip whether it was opened by the mouse or by focus.
+  useEffect(() => {
+    if (!ageHelpOpen) return
+    function handleKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape') setAgeHelpOpen(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [ageHelpOpen])
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -98,20 +110,41 @@ function BookForm({ onSubmit }: Props) {
         />
       </div>
       <div>
-        <label htmlFor="age-range">対象年齢</label>
-        <select
-          id="age-range"
-          aria-describedby="age-range-hint"
-          value={ageRange}
-          onChange={(e) => setAgeRange(e.target.value as AgeRange)}
-        >
+        <div className={styles.heading}>
+          <label htmlFor="age-range">対象年齢</label>
+          {/* The tooltip is inside the hover area, so the mouse can move onto it to read it. */}
+          <div
+            className={styles.help}
+            onMouseEnter={() => setAgeHelpOpen(true)}
+            onMouseLeave={() => setAgeHelpOpen(false)}
+          >
+            <button
+              type="button"
+              className={styles.helpButton}
+              aria-label="対象年齢の説明"
+              aria-describedby={ageHelpId}
+              onFocus={() => setAgeHelpOpen(true)}
+              onBlur={() => setAgeHelpOpen(false)}
+            >
+              ?
+            </button>
+            <div id={ageHelpId} role="tooltip" className={styles.tooltip} hidden={!ageHelpOpen}>
+              <ul>
+                {AGE_OPTIONS.map((o) => {
+                  const line = `${o.label}: ${o.hint}`
+                  return <li key={o.value}>{o.value === ageRange ? <strong>{line}</strong> : line}</li>
+                })}
+              </ul>
+            </div>
+          </div>
+        </div>
+        <select id="age-range" value={ageRange} onChange={(e) => setAgeRange(e.target.value as AgeRange)}>
           {AGE_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>
           ))}
         </select>
-        <p id="age-range-hint">{ageHint}</p>
       </div>
       <div>
         <label htmlFor="art-style">絵のタッチ</label>

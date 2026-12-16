@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { fn } from 'storybook/test'
+import { expect, fn, userEvent, within } from 'storybook/test'
 import BookForm from './BookForm'
 
 const meta = {
@@ -14,4 +14,13 @@ type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
   name: '入力前',
+}
+
+export const AgeHelpOpen: Story = {
+  name: '対象年齢の説明を開いたところ',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.hover(canvas.getByRole('button', { name: '対象年齢の説明' }))
+    await expect(await canvas.findByRole('tooltip')).toBeVisible()
+  },
 }
