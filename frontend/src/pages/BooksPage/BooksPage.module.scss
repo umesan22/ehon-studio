@@ -18,6 +18,30 @@
   list-style: none;
 }
 
+.item {
+  position: relative;
+}
+
+.delete {
+  position: absolute;
+  inset-block-start: 20px;
+  inset-inline-end: 20px;
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--ink-soft);
+
+  &:hover:not(:disabled) {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+}
+
 .card {
   @include card;
 

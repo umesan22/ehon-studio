@@ -38,8 +38,9 @@ const IN_PROGRESS: BookSummary[] = [
 function fakeServer(books: BookSummary[], status = 200) {
   return () => {
     const originalFetch = globalThis.fetch
-    setFetch(async () => {
+    setFetch(async (_input: RequestInfo | URL, init?: RequestInit) => {
       await new Promise((resolve) => setTimeout(resolve, 300))
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 })
       return new Response(JSON.stringify(books), { status })
     })
     return () => setFetch(originalFetch)
