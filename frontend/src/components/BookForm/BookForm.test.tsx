@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '../../api/client'
@@ -27,6 +27,10 @@ function pageCount(): HTMLInputElement {
 
 function radio(name: string): HTMLInputElement {
   return screen.getByRole('radio', { name }) as HTMLInputElement
+}
+
+function ageHelpButton(): HTMLButtonElement {
+  return screen.getByRole('button', { name: '対象年齢の説明' }) as HTMLButtonElement
 }
 
 function submitButton(): HTMLButtonElement {
@@ -112,26 +116,82 @@ describe('BookForm', () => {
     ])
   })
 
-  it('shows the hint of each age range and ties it to the select', () => {
+  it('has a help button for the age range and hides its tooltip at first', () => {
     render(<BookForm onSubmit={vi.fn<(r: CreateBookRequest) => Promise<void>>()} />)
 
-    const hint = (): string => {
-      const id = select('対象年齢').getAttribute('aria-describedby') ?? ''
-      return document.getElementById(id)?.textContent ?? ''
-    }
-    expect(hint()).toBe('1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。')
+    expect(ageHelpButton().type).toBe('button')
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
 
-    const expected: [string, string][] = [
-      ['0-2', '1ページに1文、20文字まで。ひらがなだけで、擬音やくり返しを中心に書きます。'],
-      ['3-5', '1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。'],
-      ['6-8', '1ページに2〜3文、100文字まで。やさしい漢字にふりがなを付けて書きます。'],
-      ['9-11', '1ページに3〜4文、150文字まで。漢字にふりがなを付けて書きます。'],
-      ['12+', '1ページに4〜5文、200文字まで。漢字を使い、ふりがなは難しい語だけに付けます。'],
-    ]
-    for (const [value, text] of expected) {
-      fireEvent.change(select('対象年齢'), { target: { value } })
-      expect(hint()).toBe(text)
-    }
+  it('shows the tooltip while the mouse is on the help button', () => {
+    render(<BookForm onSubmit={vi.fn<(r: CreateBookRequest) => Promise<void>>()} />)
+
+    fireEvent.mouseEnter(ageHelpButton())
+    expect(screen.getByRole('tooltip')).toBeDefined()
+
+    fireEvent.mouseLeave(ageHelpButton())
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('shows the tooltip while the help button has focus and hides it on blur', () => {
+    render(<BookForm onSubmit={vi.fn<(r: CreateBookRequest) => Promise<void>>()} />)
+
+    fireEvent.focus(ageHelpButton())
+    expect(screen.getByRole('tooltip')).toBeDefined()
+
+    fireEvent.blur(ageHelpButton())
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('hides the tooltip on Escape', () => {
+    render(<BookForm onSubmit={vi.fn<(r: CreateBookRequest) => Promise<void>>()} />)
+
+    fireEvent.focus(ageHelpButton())
+    fireEvent.keyDown(ageHelpButton(), { key: 'Escape' })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+
+    fireEvent.mouseEnter(ageHelpButton())
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('tooltip')).toBeNull()
+  })
+
+  it('ties the tooltip to the help button', () => {
+    render(<BookForm onSubmit={vi.fn<(r: CreateBookRequest) => Promise<void>>()} />)
+
+    fireEvent.focus(ageHelpButton())
+    const tooltip = screen.getByRole('tooltip')
+    expect(tooltip.id).not.toBe('')
+    expect(ageHelpButton().getAttribute('aria-describedby')).toBe(tooltip.id)
+  })
+
+  it('lists the hint of every age range in the tooltip and emphasizes the chosen one', () => {
+    render(<BookForm onSubmit={vi.fn<(r: CreateBookRequest) => Promise<void>>()} />)
+
+    fireEvent.focus(ageHelpButton())
+    const rows = (): HTMLElement[] => within(screen.getByRole('tooltip')).getAllByRole('listitem')
+    const emphasized = (): string[] =>
+      rows()
+        .filter((li) => li.querySelector('strong') !== null)
+        .map((li) => li.textContent ?? '')
+    expect(rows().map((li) => li.textContent)).toEqual([
+      '0〜2歳: 1ページに1文、20文字まで。ひらがなだけで、擬音やくり返しを中心に書きます。',
+      '3〜5歳: 1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。',
+      '6〜8歳: 1ページに2〜3文、100文字まで。やさしい漢字にふりがなを付けて書きます。',
+      '9〜11歳: 1ページに3〜4文、150文字まで。漢字にふりがなを付けて書きます。',
+      '12歳〜: 1ページに4〜5文、200文字まで。漢字を使い、ふりがなは難しい語だけに付けます。',
+    ])
+    expect(emphasized()).toEqual(['3〜5歳: 1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。'])
+
+    fireEvent.change(select('対象年齢'), { target: { value: '9-11' } })
+    expect(emphasized()).toEqual(['9〜11歳: 1ページに3〜4文、150文字まで。漢字にふりがなを付けて書きます。'])
+  })
+
+  it('does not show a hint below the age range select', () => {
+    render(<BookForm onSubmit={vi.fn<(r: CreateBookRequest) => Promise<void>>()} />)
+
+    expect(select('対象年齢').hasAttribute('aria-describedby')).toBe(false)
+    expect(select('対象年齢').parentElement?.querySelector(':scope > p')).toBeNull()
+    expect(screen.queryByText('1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。')).toBeNull()
   })
 
   it('shows a message and does not submit when the text is empty', () => {

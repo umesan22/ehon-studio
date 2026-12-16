@@ -1,0 +1,77 @@
+// The other fields of BookForm are styled from NewBookPage.module.scss.
+// The heading row is the tooltip's containing block, so the tooltip starts at the field's left edge
+// and never gets wider than the field, even in a narrow window.
+.heading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 4px;
+
+  label {
+    font-weight: 700;
+  }
+}
+
+.help {
+  display: inline-flex;
+}
+
+.helpButton {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  padding: 0;
+  border-width: 2px;
+  border-radius: 50%;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.tooltip {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-start: 0;
+  z-index: 10;
+  inline-size: min(26rem, 100%);
+  padding: 10px 14px;
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow);
+  font-size: 0.875rem;
+  line-height: 1.6;
+
+  // Bridges the 8px gap above, so the mouse can move from the button onto the tooltip.
+  // It belongs to the tooltip, which is inside .help, so the mouse on it still counts as on .help.
+  &::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 100%;
+    block-size: 10px;
+  }
+
+  &[hidden] {
+    display: none;
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // A thin line between the age ranges.
+  li + li {
+    margin-block-start: 6px;
+    padding-block-start: 6px;
+    border-block-start: 1px solid var(--line);
+  }
+
+  strong {
+    color: var(--accent-deep);
+  }
+}
