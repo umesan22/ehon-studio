@@ -6,11 +6,10 @@ import zlib
 from pathlib import Path
 
 from ehon.models.base import BookPlan, PageDraft, ProgressFn
-from ehon.schemas import AgeRange, ArtStyle, Book
+from ehon.schemas import IMAGE_SIZES, AgeRange, ArtStyle, Aspect, Book
 
 FAKE_PAGE_TEXT = "コンは もりで どんぐりを みつけました。"
 FAKE_SYNOPSIS_LINE = "コンは もりで どんぐりを みつけた。"
-FAKE_IMAGE_SIZE = (1024, 768)
 FAKE_IMAGE_COLOR = (240, 228, 200)
 FAKE_IMAGE_STEPS = 4
 FAKE_AUDIO_SAMPLE_RATE = 24000
@@ -70,7 +69,7 @@ class FakeStoryEngine:
 
 
 class FakeImageEngine:
-    """Writes a 1024x768 PNG of one color and reports four steps."""
+    """Writes a PNG of one color at IMAGE_SIZES[aspect] and reports four steps."""
 
     def generate(
         self,
@@ -80,11 +79,12 @@ class FakeImageEngine:
         out: Path,
         seed: int,
         on_step: ProgressFn | None,
+        aspect: Aspect,
     ) -> Path:
         if on_step is not None:
             for step in range(1, FAKE_IMAGE_STEPS + 1):
                 on_step(step, FAKE_IMAGE_STEPS)
-        return write_solid_png(out, FAKE_IMAGE_SIZE, FAKE_IMAGE_COLOR)
+        return write_solid_png(out, IMAGE_SIZES[aspect], FAKE_IMAGE_COLOR)
 
 
 class FakeTTSEngine:

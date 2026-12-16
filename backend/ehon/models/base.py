@@ -6,7 +6,7 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
-from ehon.schemas import AgeRange, ArtStyle, Book
+from ehon.schemas import AgeRange, ArtStyle, Aspect, Book
 
 ProgressFn = Callable[[int, int], None]
 """Progress callback: (finished count, total count)."""
@@ -51,6 +51,7 @@ class ImageEngine(Protocol):
         out: Path,
         seed: int,
         on_step: ProgressFn | None,
+        aspect: Aspect,
     ) -> Path: ...
 
 

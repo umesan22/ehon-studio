@@ -8,7 +8,7 @@ import pytest
 from ehon.config import Settings
 from ehon.models.factory import Engines, get_engines
 from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
-from ehon.schemas import Book
+from ehon.schemas import Aspect, Book
 
 
 def test_fake_story_engine() -> None:
@@ -44,19 +44,30 @@ def read_idat(png: bytes) -> bytes:
     return idat
 
 
-def test_fake_image_engine_writes_png(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("aspect", "size"), [("landscape", (1024, 768)), ("portrait", (768, 1024))]
+)
+def test_fake_image_engine_writes_png(
+    tmp_path: Path, aspect: Aspect, size: tuple[int, int]
+) -> None:
     steps: list[tuple[int, int]] = []
     out = tmp_path / "images" / "page_001.png"
 
     result = FakeImageEngine().generate(
-        "a fox", "watercolor", None, out, 0, lambda done, total: steps.append((done, total))
+        "a fox",
+        "watercolor",
+        None,
+        out,
+        0,
+        lambda done, total: steps.append((done, total)),
+        aspect,
     )
 
     assert result == out
     data = out.read_bytes()
     assert data.startswith(b"\x89PNG\r\n\x1a\n")
     width, height = struct.unpack(">II", data[16:24])
-    assert (width, height) == (1024, 768)
+    assert (width, height) == size
 
     pixels = zlib.decompress(read_idat(data))
     row_size = 1 + 3 * width

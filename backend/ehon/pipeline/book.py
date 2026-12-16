@@ -68,7 +68,9 @@ def draw_reference(
 ) -> None:
     """Draw the reference picture of the main character and save its name in book.json."""
     out = store.book_dir(book.id) / REFERENCE_IMAGE
-    engines.image.generate(prompt, book.art_style, None, out, reference_seed(book.id), on_progress)
+    engines.image.generate(
+        prompt, book.art_style, None, out, reference_seed(book.id), on_progress, book.aspect
+    )
     book.reference_image = out.name
     store.save_book(book)
 

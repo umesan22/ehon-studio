@@ -16,7 +16,7 @@ from typing import Any, Protocol
 
 from ehon.models.base import ProgressFn
 from ehon.models.manager import ModelManager
-from ehon.schemas import ArtStyle
+from ehon.schemas import IMAGE_SIZES, ArtStyle, Aspect
 
 MODEL_ID = "black-forest-labs/FLUX.2-klein-4B"
 # Only the files diffusers needs. The single-file checkpoint is not downloaded.
@@ -30,8 +30,6 @@ ALLOW_PATTERNS = [
 ]
 TEXT_MODEL_NAME = "image_text_encoder"
 IMAGE_MODEL_NAME = "image"
-WIDTH = 1024
-HEIGHT = 768
 STEPS = 4
 GUIDANCE_SCALE = 1.0
 PROMPT_SEPARATOR = ", "
@@ -185,8 +183,9 @@ class FluxImageEngine:
         out: Path,
         seed: int,
         on_step: ProgressFn | None,
+        aspect: Aspect,
     ) -> Path:
-        """Draw ``style`` + ``prompt`` at 1024x768 in four steps and save it to ``out``.
+        """Draw ``style`` + ``prompt`` at IMAGE_SIZES[aspect] in four steps and save it to ``out``.
 
         ``reference`` is the picture of the main character to keep the same look.
         """
@@ -194,6 +193,7 @@ class FluxImageEngine:
         # Open the reference first, so a wrong path fails before loading any model.
         image = self._backend.open_image(reference) if reference is not None else None
         prompt_embeds = self.encode(full_prompt)
+        width, height = IMAGE_SIZES[aspect]
 
         def on_step_end(
             _pipe: Any, step: int, _timestep: Any, callback_kwargs: dict[str, Any]
@@ -206,8 +206,8 @@ class FluxImageEngine:
             result = pipe(
                 image=image,
                 prompt_embeds=prompt_embeds,
-                width=WIDTH,
-                height=HEIGHT,
+                width=width,
+                height=height,
                 num_inference_steps=STEPS,
                 guidance_scale=GUIDANCE_SCALE,
                 generator=self._backend.generator(seed),
