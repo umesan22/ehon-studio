@@ -11,20 +11,43 @@ PLAN_MARKS = 3
 
 # Rules on how a page text is written. The pauses of the narration depend on
 # onomatopoeia and dialogue being separated by "。".
-TEXT_STYLE_RULES = "\n".join(
-    [
-        "- 擬音は地の文と句点「。」で区切り、ひとまとまりの文にする。"
-        "擬音が続くときは読点でつなぎ、擬音を1つだけで1文にしない"
-        "（例: 「きょうは あめ。ぽつぽつ、ざあざあ。」）。",
-        "- 会話文は「」で囲み、「」の直前で地の文を句点で終える"
-        "（例: 「きつねが いいました。「いっしょに あそぼう。」」）。",
-        "- 文は「〜した。」「〜です。」のように言い切る。「うたの こえ。」のように名詞で止めない。",
-        "- 助詞の前に空白を入れない（「きつね は」ではなく「きつねは」）。",
-        "- 1ページの中で、だれが何をして、何が起きたかが分かる文にする。",
-    ]
+# 0 to 2 years: the page is built on onomatopoeia, so it gets an example.
+_ONOMATOPOEIA_RULE_0_2 = (
+    "- 擬音は地の文と句点「。」で区切り、ひとまとまりの文にする。"
+    "擬音が続くときは読点でつなぎ、擬音を1つだけで1文にしない"
+    "（例: 「きょうは あめ。ぽつぽつ、ざあざあ。」）。"
 )
+# 3 years and up: no example, so the model does not lean on onomatopoeia.
+_ONOMATOPOEIA_RULE = (
+    "- 擬音は使わなくてよい。使うときは1ページに1つまでにし、地の文と句点「。」で区切る。"
+)
+_COMMON_STYLE_RULES = [
+    "- 会話文は「」で囲み、「」の直前で地の文を句点で終える"
+    "（例: 「きつねが いいました。「いっしょに あそぼう。」」）。",
+    "- 文は「〜した。」「〜です。」のように言い切る。「うたの こえ。」のように名詞で止めない。",
+    "- 助詞の前に空白を入れない（「きつね は」ではなく「きつねは」）。",
+    "- 1ページの中で、だれが何をして、何が起きたかが分かる文にする。",
+]
 
-_NO_KANJI_SCRIPT = "漢字、数字、アルファベットは使わない。"
+
+def text_style_rules(age_range: AgeRange) -> str:
+    """Rules on how a page text of ``age_range`` is written."""
+    onomatopoeia = _ONOMATOPOEIA_RULE_0_2 if age_range == "0-2" else _ONOMATOPOEIA_RULE
+    return "\n".join([onomatopoeia, *_COMMON_STYLE_RULES])
+
+
+# For 0 to 5 years the model writes ordinary Japanese and the app turns it into
+# kana afterwards (pipeline/page.py and pipeline/book.py), because a small model
+# writes broken sentences when it has to write in kana only.
+_KANJI_KANA_SCRIPT = (
+    "ふつうの漢字かなまじりの文で書く。かなへの書き換えはアプリが行う。アルファベットは使わない。"
+)
+# What is told of AGE_RULES[...].script for 0 to 5 years. The kana part of it
+# ("ひらがなのみ", "ひらがなとカタカナ") is the saved text, not what the model writes.
+_KANA_AGE_SCRIPTS: dict[AgeRange, str] = {
+    "0-2": f"擬音やくり返しを中心にする。{_KANJI_KANA_SCRIPT}",
+    "3-5": _KANJI_KANA_SCRIPT,
+}
 _FURIGANA_NOTE = "ふりがなはアプリが付けるので、本文にかっこ書きの読みを書かない。"
 
 _IMAGE_RULES = f"""\
@@ -34,10 +57,9 @@ _IMAGE_RULES = f"""\
 
 
 def _script_rule(age_range: AgeRange) -> str:
-    rule = AGE_RULES[age_range]
-    if age_range in ("0-2", "3-5"):
-        return f"{rule.script}。{_NO_KANJI_SCRIPT}"
-    return f"{rule.script}。{_FURIGANA_NOTE}"
+    if age_range in _KANA_AGE_SCRIPTS:
+        return _KANA_AGE_SCRIPTS[age_range]
+    return f"{AGE_RULES[age_range].script}。{_FURIGANA_NOTE}"
 
 
 def _length_rule(age_range: AgeRange) -> str:
@@ -60,7 +82,7 @@ def page_system_prompt(age_range: AgeRange) -> str:
 本文（text）の決まり:
 - 対象年齢は{rule.label}。{_length_rule(age_range)}
 - 文字の使い方: {_script_rule(age_range)}
-{TEXT_STYLE_RULES}
+{text_style_rules(age_range)}
 
 挿絵の指示文（image_prompt）の決まり:
 {_IMAGE_RULES}"""
@@ -104,6 +126,8 @@ def plan_system_prompt(age_range: AgeRange) -> str:
         [
             f"- 対象年齢は{rule.label}。題名と名前とあらすじは、この年齢の子が読める言葉で書く。"
             f"文字の使い方: {_script_rule(age_range)}",
+            "- 主人公の名前は、その動物や人物に合う、呼びやすい名前にする。"
+            "ほかの動物の鳴き声（「にゃ」「わん」など）を名前に入れない。",
             '- appearance は主人公がどんな姿かを英語の短い句で書く（例: "a small orange fox"）。',
             f"- marks は、どのページの挿絵でも主人公だと分かる見た目の目印を{PLAN_MARKS}つ、"
             "英語の短い句で書く。服や帽子の色など、大げさで目立つものにする"

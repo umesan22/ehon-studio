@@ -1,8 +1,9 @@
 """Turn kanji and digits of a text into kana with its furigana, for books for 0 to 5 years.
 
-Kanji, digits and the alphabet are not used in books for these ages. The story LLM is
-told so, but may still use them; the furigana of reading generation turns kanji and
-digits into kana without depending on the LLM.
+Kanji, digits and the alphabet are not used in the saved text of books for these ages.
+The story LLM writes ordinary Japanese with kanji and kana, and the furigana of reading
+generation turns its kanji and digits into kana. The alphabet is checked on the story
+side (models/story_local.py), which asks the LLM to write the page again.
 """
 
 import re
