@@ -31,7 +31,9 @@ class PageDraft(BaseModel):
 class StoryEngine(Protocol):
     """Writes the plan and the pages of a book."""
 
-    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan: ...
+    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+        """Decide the title, the main character and one synopsis line per page."""
+        ...
 
     def write_page(
         self, book: Book, page_index: int, on_progress: ProgressFn | None

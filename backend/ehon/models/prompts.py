@@ -6,7 +6,6 @@ from ehon.models.age_rules import AGE_RULES
 from ehon.schemas import AgeRange, Book
 
 IMAGE_PROMPT_SUFFIX = "empty space at the bottom, no text, no letters"
-PLAN_PAGES = 5
 PLAN_MARKS = 3
 
 # Rules on how a page text is written. The pauses of the narration depend on
@@ -99,6 +98,9 @@ def page_user_prompt(book: Book, page_index: int) -> str:
     synopsis = book.synopsis or "なし"
     earlier = [p for p in book.pages if p.index < page_index and p.text]
     story_so_far = "\n".join(f"{p.index}ページ目: {p.text}" for p in earlier) or "なし"
+    page = f"{page_index}ページ目"
+    if page_index == book.page_count:
+        page += "（最後のページ。このページで話を終える）"
     return f"""テーマ: {book.request_text}
 対象年齢: {rule.label}
 主人公: {character}
@@ -106,11 +108,11 @@ def page_user_prompt(book: Book, page_index: int) -> str:
 {synopsis}
 これまでのページの本文:
 {story_so_far}
-書くページ: {page_index}ページ目"""
+書くページ: {page}"""
 
 
-def plan_system_prompt(age_range: AgeRange) -> str:
-    """System instruction for planning a whole book."""
+def plan_system_prompt(age_range: AgeRange, page_count: int) -> str:
+    """System instruction for planning a whole book of ``page_count`` pages."""
     rule = AGE_RULES[age_range]
     shape = json.dumps(
         {
@@ -118,7 +120,7 @@ def plan_system_prompt(age_range: AgeRange) -> str:
             "name": "主人公の名前",
             "appearance": "主人公の見た目（英語）",
             "marks": [f"目印{i}（英語）" for i in range(1, PLAN_MARKS + 1)],
-            "synopsis": [f"{i}ページ目のあらすじ" for i in range(1, PLAN_PAGES + 1)],
+            "synopsis": [f"{i}ページ目のあらすじ" for i in range(1, page_count + 1)],
         },
         ensure_ascii=False,
     )
@@ -132,13 +134,15 @@ def plan_system_prompt(age_range: AgeRange) -> str:
             f"- marks は、どのページの挿絵でも主人公だと分かる見た目の目印を{PLAN_MARKS}つ、"
             "英語の短い句で書く。服や帽子の色など、大げさで目立つものにする"
             '（例: "a big bright green scarf"）。',
-            f"- synopsis は{PLAN_PAGES}つ。1ページに1つ、そのページで何が起きるかを1文で書く。"
-            "始まり、出来事、終わりのある話にする。",
+            f"- synopsis は{page_count}つ。1ページに1つ、そのページで何が起きるかを1文で書く。",
+            "- 始まり、出来事、終わりのある話にする。"
+            f"最後の{page_count}ページ目で話を終える（結末にする）。"
+            "話の途中で終わらせたり、続きがあるように終わらせたりしない。",
         ]
     )
     role = (
         "あなたは子ども向けの絵本作家です。"
-        f"依頼をもとに、{PLAN_PAGES}ページの絵本の設定を決めます。"
+        f"依頼をもとに、{page_count}ページの絵本の設定を決めます。"
     )
     return f"""{role}
 依頼が一言だけでも、足りない設定は自分で決めます。
@@ -148,6 +152,23 @@ def plan_system_prompt(age_range: AgeRange) -> str:
 
 決まり:
 {rules}"""
+
+
+REFERENCE_PROMPT_SUFFIX = (
+    "full body, standing, front view, plain white background, no text, no letters"
+)
+
+
+def reference_prompt(character_sheet: str) -> str:
+    """Prompt of the reference picture of the main character, from the character sheet.
+
+    The character sheet is "name: look", with the look in English. Only the look is
+    used. A sheet without ": " is used whole as the look.
+    """
+    _, colon, look = character_sheet.partition(": ")
+    if not colon:
+        look = character_sheet
+    return f"{look.strip()}, {REFERENCE_PROMPT_SUFFIX}"
 
 
 def plan_user_prompt(request_text: str, age_range: AgeRange) -> str:

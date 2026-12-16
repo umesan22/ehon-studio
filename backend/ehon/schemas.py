@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 AgeRange = Literal["0-2", "3-5", "6-8", "9-11", "12+"]
 ArtStyle = Literal["watercolor", "crayon", "colored_pencil", "paper_cutout", "anime", "oil"]
 PageStatus = Literal["pending", "running", "done", "failed"]
+DEFAULT_PAGE_COUNT = 5
 
 
 class Ruby(BaseModel):
@@ -48,6 +49,8 @@ class Book(BaseModel):
     age_range: AgeRange = "3-5"
     art_style: ArtStyle = "watercolor"
     narration: bool = True
+    # Pages the book is made with. A book saved before it was added keeps its pages as they are.
+    page_count: int = DEFAULT_PAGE_COUNT
     title: str = ""
     character_sheet: str = ""
     synopsis: str = ""

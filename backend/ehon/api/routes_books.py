@@ -6,15 +6,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from ehon.api import AppState, get_state
 from ehon.api.routes_reading import dictionary_paths
-from ehon.pipeline.book import MAX_PAGES
+from ehon.pipeline.book import MAX_PAGES, MIN_PAGES, generate_book
 from ehon.pipeline.page import RegenerateTarget, generate_page, regenerate_page
 from ehon.pipeline.progress import EventFn
 from ehon.reading.pipeline import generate_reading
-from ehon.schemas import AgeRange, ArtStyle, Book, Page
+from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Book, Page
 
 router = APIRouter()
 
@@ -22,8 +22,8 @@ State = Annotated[AppState, Depends(get_state)]
 # The only files of a book folder that are served: pictures, audio and the reference picture.
 FILE_NAME_PATTERN = re.compile(r"page_\d{3,}(?:\.png|_text\.png|\.wav)|reference\.png")
 
-# Two requests for a new page must not get the same page index.
-_new_page_lock = threading.Lock()
+# Two requests must not start pages of the same book at the same time.
+_generate_lock = threading.Lock()
 
 
 class CreateBookRequest(BaseModel):
@@ -31,6 +31,8 @@ class CreateBookRequest(BaseModel):
     age_range: AgeRange = "3-5"
     art_style: ArtStyle = "watercolor"
     narration: bool = True
+    # strict: 3.5 or "5" is not a page count.
+    page_count: Annotated[int, Field(strict=True, ge=MIN_PAGES, le=MAX_PAGES)] = DEFAULT_PAGE_COUNT
 
 
 class AddPageRequest(BaseModel):
@@ -71,7 +73,10 @@ def _page(book: Book, index: int) -> Page:
 
 @router.post("/books", status_code=201)
 def create_book(body: CreateBookRequest, state: State) -> Book:
-    return state.store.create(body.request_text, body.age_range, body.art_style, body.narration)
+    book = state.store.create(body.request_text, body.age_range, body.art_style, body.narration)
+    book.page_count = body.page_count
+    state.store.save_book(book)
+    return book
 
 
 @router.get("/books")
@@ -88,10 +93,10 @@ def get_book(book_id: str, state: State) -> Book:
 def delete_book(book_id: str, state: State) -> Response:
     """Remove a book and its files. 409 while a job of one of its pages is left.
 
-    _new_page_lock keeps a new page from being queued, and page_lock keeps a
+    _generate_lock keeps the pages from being started, and page_lock keeps a
     job from being counted or a page from being edited, until the folder is gone.
     """
-    with _new_page_lock, state.page_lock:
+    with _generate_lock, state.page_lock:
         _book(state, book_id)
         if any(key[0] == book_id for key in state.page_jobs):
             raise HTTPException(status_code=409, detail="book is being generated")
@@ -99,14 +104,51 @@ def delete_book(book_id: str, state: State) -> Response:
     return Response(status_code=204)
 
 
+@router.post("/books/{book_id}/generate", status_code=202)
+def generate(book_id: str, state: State) -> JobResponse:
+    """Queue the job that makes every page of the book (generate_book).
+
+    Its ``page_count`` pages are saved as pending right away, so the book shows
+    them while the job waits. 409 when the book already has pages or a job of
+    one of its pages is left.
+    """
+    with _generate_lock:
+        book = _book(state, book_id)
+        with state.page_lock:
+            busy = any(key[0] == book_id for key in state.page_jobs)
+        if book.pages or busy:
+            raise HTTPException(status_code=409, detail="book already has pages")
+        indexes = range(1, book.page_count + 1)
+        # Counted before the pending pages are saved, so a PATCH never sees them without the job.
+        for index in indexes:
+            state.start_page_job(book_id, index)
+        try:
+            for index in indexes:
+                state.store.save_page(book_id, Page(index=index, narration=book.narration))
+        except BaseException:
+            for index in indexes:
+                state.end_page_job(book_id, index)
+            raise
+
+    def job(emit: EventFn) -> None:
+        try:
+            generate_book(book_id, store=state.store, engines=state.engines, on_event=emit)
+        finally:
+            for index in indexes:
+                state.end_page_job(book_id, index)
+
+    return JobResponse(job_id=state.jobs.submit(job))
+
+
 @router.post("/books/{book_id}/pages", status_code=202)
 def add_page(book_id: str, state: State, body: AddPageRequest | None = None) -> AddPageResponse:
     """Queue the next page of the book. The page is saved as pending right away.
 
-    409 when the book already has MAX_PAGES pages.
+    409 when the book already has MAX_PAGES pages. Kept until the screen uses
+    POST /books/{book_id}/generate.
     """
     narration = body.narration if body is not None else None
-    with _new_page_lock:
+    with _generate_lock:
         book = _book(state, book_id)
         if len(book.pages) >= MAX_PAGES:
             raise HTTPException(status_code=409, detail=f"a book has at most {MAX_PAGES} pages")

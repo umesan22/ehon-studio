@@ -73,7 +73,8 @@ class _PlanOutput(BaseModel):
     name: _Text
     appearance: _Text
     marks: list[_Text] = Field(min_length=prompts.PLAN_MARKS, max_length=prompts.PLAN_MARKS)
-    synopsis: list[_Text] = Field(min_length=prompts.PLAN_PAGES, max_length=prompts.PLAN_PAGES)
+    # One line per page. The number of pages is checked in _parse_plan.
+    synopsis: list[_Text] = Field(min_length=1)
 
 
 def extract_json(output: str) -> str:
@@ -130,16 +131,17 @@ def _page_shortfall(draft: PageDraft, age_range: AgeRange) -> str | None:
     return None
 
 
-def _parse_plan(output: str) -> BookPlan:
+def _parse_plan(output: str, page_count: int) -> BookPlan:
     plan = _validate(_PlanOutput, output)
+    if len(plan.synopsis) != page_count:
+        raise _InvalidOutput(f"synopsis が{len(plan.synopsis)}つある。{page_count}つにする")
     look = f"{plan.appearance}, with {', '.join(plan.marks)}"
+    character_sheet = f"{plan.name}: {look}"
     return BookPlan(
         title=plan.title,
-        character_sheet=f"{plan.name}: {look}",
+        character_sheet=character_sheet,
         synopsis="\n".join(f"{i}. {line}" for i, line in enumerate(plan.synopsis, 1)),
-        reference_prompt=(
-            f"{look}, full body, standing, front view, plain white background, no text, no letters"
-        ),
+        reference_prompt=prompts.reference_prompt(character_sheet),
     )
 
 
@@ -272,13 +274,13 @@ class LocalStoryEngine:
             return usable
         raise StoryError(f"文章生成の出力を使えませんでした: {reason}")
 
-    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
-        """Decide the title, the main character and a five-page synopsis."""
+    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+        """Decide the title, the main character and a synopsis of ``page_count`` lines."""
         return self._ask(
-            prompts.plan_system_prompt(age_range),
+            prompts.plan_system_prompt(age_range, page_count),
             prompts.plan_user_prompt(request_text, age_range),
             PLAN_MAX_NEW_TOKENS,
-            _parse_plan,
+            lambda output: _parse_plan(output, page_count),
             lambda: None,
         )
 

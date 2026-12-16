@@ -1,7 +1,9 @@
 """Make one page in the order story, reading, image, textlayer, tts.
 
-Before the first page of a book, the "plan" stage decides the plan of the book
-and draws the reference picture of the main character (pipeline/book.py).
+Before the first page of a book made one page at a time, the "plan" stage decides
+the plan of the book and draws the reference picture of the main character
+(pipeline/book.py). generate_book in pipeline/book.py makes every page of a book
+with the same stages, one stage at a time over all the pages.
 The page is saved after every stage, so a stage can be made again without the
 stages before it. A failed stage is tried once more; when it fails again, the
 page is saved with status "failed" and the name of the stage.
@@ -53,8 +55,44 @@ def page_seed(book_id: str, index: int) -> int:
     return int(book_id, 16) + index + 1
 
 
+Progress = Callable[[int, int], None]
+
+
+def attempt_stage[T](
+    tracker: ProgressTracker,
+    stage: Stage,
+    step: Callable[[Progress], T],
+    *,
+    page: int | None = None,
+    loading: bool = False,
+) -> T:
+    """Run ``step`` of ``stage``, once more when it fails, reporting its progress.
+
+    ``page`` is the page given to the tracker. With ``loading``, each try first
+    shows that the model of the stage is being loaded. Raises StageError when
+    both tries fail.
+    """
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        tracker.start(stage, page)
+        if loading:
+            tracker.loading(stage, page)
+        try:
+            result = step(lambda done, total: tracker.update(stage, done, total, page))
+        except Exception as error:
+            if attempt < MAX_ATTEMPTS:
+                logger.warning("%s stage failed, trying once more: %s", stage, error)
+                continue
+            logger.exception("%s stage failed twice", stage)
+            raise StageError(stage, error) from error
+        tracker.finish(stage, page)
+        return result
+    raise AssertionError("unreachable")
+
+
 @dataclass
-class _Run:
+class PageRun:
+    """The stages of one page, saved after each of them."""
+
     store: BookStore
     engines: Engines
     book: Book
@@ -64,49 +102,49 @@ class _Run:
     def save(self) -> None:
         self.store.save_page(self.book.id, self.page)
 
-    def run_stage(self, stage: Stage) -> None:
-        """Run ``stage``, once more when it fails, and save the page."""
+    def run_stage(self, stage: Stage, show_loading: bool = True) -> None:
+        """Run ``stage``, once more when it fails, and save the page.
+
+        When it fails twice, the page is saved as failed and StageError is raised.
+        ``show_loading`` shows the loading of the stage's model, if it has one.
+        """
         step = _STAGE_FUNCTIONS[stage]
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            self.tracker.start(stage)
-            if stage in _MODEL_STAGES:
-                self.tracker.loading(stage)
-            try:
-                step(self, lambda done, total: self.tracker.update(stage, done, total))
-            except Exception as error:
-                if attempt < MAX_ATTEMPTS:
-                    logger.warning("%s stage failed, trying once more: %s", stage, error)
-                    continue
-                logger.exception("%s stage failed twice", stage)
-                self.page.status = "failed"
-                self.page.failed_stage = stage
-                self.save()
-                self.tracker.failed(stage, str(error))
-                raise StageError(stage, error) from error
-            self.tracker.finish(stage)
+        try:
+            attempt_stage(
+                self.tracker,
+                stage,
+                lambda on_progress: step(self, on_progress),
+                page=self.page.index,
+                loading=show_loading and stage in _MODEL_STAGES,
+            )
+        except StageError:
+            self.page.status = "failed"
+            self.page.failed_stage = stage
             self.save()
-            return
+            raise
+        self.save()
 
     def run(self, stages: tuple[Stage, ...]) -> Page:
         self.page.status = "running"
         self.page.failed_stage = None
         self.save()
         for stage in stages:
-            self.run_stage(stage)
+            try:
+                self.run_stage(stage)
+            except StageError as error:
+                self.tracker.failed(error.stage, str(error.__cause__))
+                raise
         self.page.status = "done"
         self.save()
         self.tracker.done()
         return self.page
 
 
-Progress = Callable[[int, int], None]
-
-
-def _plan(run: _Run, on_progress: Progress) -> None:
+def _plan(run: PageRun, on_progress: Progress) -> None:
     plan_book(run.store, run.engines, run.book, on_progress)
 
 
-def _story(run: _Run, on_progress: Progress) -> None:
+def _story(run: PageRun, on_progress: Progress) -> None:
     earlier = [p for p in run.book.pages if p.index < run.page.index]
     book = run.book.model_copy(update={"pages": earlier})
     draft = run.engines.story.write_page(book, run.page.index, on_progress)
@@ -122,7 +160,7 @@ def kana_too_long_warning(chars: int, max_chars: int) -> str:
     return f"かなにすると本文が{chars}文字あり、上限の{max_chars}文字を超えています"
 
 
-def _reading(run: _Run, on_progress: Progress) -> None:
+def _reading(run: PageRun, on_progress: Progress) -> None:
     """Make the reading and the furigana of the page.
 
     For 0 to 5 years, the text is written in kana with the furigana first and the
@@ -149,7 +187,7 @@ def _reading(run: _Run, on_progress: Progress) -> None:
     run.page.warnings = list(dict.fromkeys(warnings))
 
 
-def _image(run: _Run, on_progress: Progress) -> None:
+def _image(run: PageRun, on_progress: Progress) -> None:
     book, page = run.book, run.page
     out = run.store.page_path(book.id, page.index, "image")
     reference = None
@@ -166,7 +204,7 @@ def _image(run: _Run, on_progress: Progress) -> None:
     page.image = out.name
 
 
-def _textlayer(run: _Run, on_progress: Progress) -> None:
+def _textlayer(run: PageRun, on_progress: Progress) -> None:
     book, page = run.book, run.page
     if page.image is None:
         raise ValueError(f"page {page.index} has no picture to put text on")
@@ -175,7 +213,7 @@ def _textlayer(run: _Run, on_progress: Progress) -> None:
     page.image_with_text = out.name
 
 
-def _tts(run: _Run, on_progress: Progress) -> None:
+def _tts(run: PageRun, on_progress: Progress) -> None:
     book, page = run.book, run.page
     out = run.store.page_path(book.id, page.index, "audio")
     run.engines.tts.synthesize(page.reading, out, on_progress)
@@ -185,7 +223,7 @@ def _tts(run: _Run, on_progress: Progress) -> None:
     page.narration = True
 
 
-_STAGE_FUNCTIONS: dict[Stage, Callable[[_Run, Progress], None]] = {
+_STAGE_FUNCTIONS: dict[Stage, Callable[[PageRun, Progress], None]] = {
     "plan": _plan,
     "story": _story,
     "reading": _reading,
@@ -195,11 +233,6 @@ _STAGE_FUNCTIONS: dict[Stage, Callable[[_Run, Progress], None]] = {
 }
 
 
-def _stages_for(stages: tuple[Stage, ...], narration: bool) -> tuple[Stage, ...]:
-    """Leave out tts when the page is not read aloud."""
-    return stages if narration else tuple(s for s in stages if s != "tts")
-
-
 def _with_plan(book: Book, stages: tuple[Stage, ...]) -> tuple[Stage, ...]:
     """Put "plan" first when a picture is drawn and the book has no reference picture yet."""
     if "image" in stages and needs_plan(book):
@@ -207,7 +240,12 @@ def _with_plan(book: Book, stages: tuple[Stage, ...]) -> tuple[Stage, ...]:
     return stages
 
 
-def _defaults(store: BookStore | None, engines: Engines | None) -> tuple[BookStore, Engines]:
+def stages_for(stages: tuple[Stage, ...], narration: bool) -> tuple[Stage, ...]:
+    """Leave out tts when the page is not read aloud."""
+    return stages if narration else tuple(s for s in stages if s != "tts")
+
+
+def defaults(store: BookStore | None, engines: Engines | None) -> tuple[BookStore, Engines]:
     settings = Settings()
     return (
         store if store is not None else BookStore(settings.data_dir),
@@ -215,7 +253,7 @@ def _defaults(store: BookStore | None, engines: Engines | None) -> tuple[BookSto
     )
 
 
-def _load_book(store: BookStore, book_id: str) -> Book:
+def load_book(store: BookStore, book_id: str) -> Book:
     book = store.get(book_id)
     if book is None:
         raise KeyError(f"book {book_id!r} does not exist")
@@ -239,13 +277,13 @@ def generate_page(
     is skipped, the speech engine is not used and ``audio`` is None.
     Raises StageError when a stage fails twice.
     """
-    store, engines = _defaults(store, engines)
-    book = _load_book(store, book_id)
+    store, engines = defaults(store, engines)
+    book = load_book(store, book_id)
     if narration is None:
         narration = book.narration
     page = Page(index=index, narration=narration)
-    stages = _with_plan(book, _stages_for(STAGES, narration))
-    run = _Run(store, engines, book, page, ProgressTracker(stages, on_event))
+    stages = _with_plan(book, stages_for(STAGES, narration))
+    run = PageRun(store, engines, book, page, ProgressTracker(stages, on_event))
     return run.run(stages)
 
 
@@ -269,14 +307,14 @@ def regenerate_page(
     ``all`` on a page without narration skips the audio. The book's
     ``narration`` is not changed.
     """
-    store, engines = _defaults(store, engines)
-    book = _load_book(store, book_id)
+    store, engines = defaults(store, engines)
+    book = load_book(store, book_id)
     page = next((p for p in book.pages if p.index == index), None)
     if page is None:
         raise KeyError(f"book {book_id!r} has no page {index}")
     stages = REGENERATE_STAGES[target]
     if target != "audio":
-        stages = _stages_for(stages, page.narration)
+        stages = stages_for(stages, page.narration)
     stages = _with_plan(book, stages)
-    run = _Run(store, engines, book, page, ProgressTracker(stages, on_event))
+    run = PageRun(store, engines, book, page, ProgressTracker(stages, on_event))
     return run.run(stages)

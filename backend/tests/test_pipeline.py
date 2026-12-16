@@ -181,6 +181,8 @@ def test_tracker_matches_the_example_in_the_issue() -> None:
         "stage_percent": 75,
         "overall_percent": 56,
         "message": "",
+        "page": None,
+        "pages": None,
     }
 
 

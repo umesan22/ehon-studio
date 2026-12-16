@@ -9,6 +9,7 @@ from ehon.models.base import BookPlan, PageDraft, ProgressFn
 from ehon.schemas import AgeRange, ArtStyle, Book
 
 FAKE_PAGE_TEXT = "コンは もりで どんぐりを みつけました。"
+FAKE_SYNOPSIS_LINE = "コンは もりで どんぐりを みつけた。"
 FAKE_IMAGE_SIZE = (1024, 768)
 FAKE_IMAGE_COLOR = (240, 228, 200)
 FAKE_IMAGE_STEPS = 4
@@ -49,13 +50,13 @@ def write_silent_wav(out: Path, seconds: int, sample_rate: int) -> Path:
 
 
 class FakeStoryEngine:
-    """Returns a fixed plan and a fixed page text."""
+    """Returns a fixed plan with ``page_count`` synopsis lines and a fixed page text."""
 
-    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
+    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
         return BookPlan(
             title="コンと どんぐり",
             character_sheet="a small orange fox named Kon with a green scarf",
-            synopsis="コンは もりで どんぐりを みつけた。",
+            synopsis="\n".join(f"{i}. {FAKE_SYNOPSIS_LINE}" for i in range(1, page_count + 1)),
             reference_prompt="a small orange fox with a green scarf, standing, full body",
         )
 

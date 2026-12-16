@@ -13,9 +13,14 @@ from ehon.schemas import Book
 
 def test_fake_story_engine() -> None:
     engine = FakeStoryEngine()
-    plan = engine.plan_book("キツネの えほん", "3-5")
+    plan = engine.plan_book("キツネの えほん", "3-5", 3)
     assert plan.title
     assert plan.reference_prompt
+    assert plan.synopsis.splitlines() == [
+        "1. コンは もりで どんぐりを みつけた。",
+        "2. コンは もりで どんぐりを みつけた。",
+        "3. コンは もりで どんぐりを みつけた。",
+    ]
 
     progress: list[tuple[int, int]] = []
     book = Book(id="0123abcd", request_text="キツネの えほん")
