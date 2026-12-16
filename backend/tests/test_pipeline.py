@@ -10,6 +10,7 @@ from ehon.pipeline.page import (
     KANJI_LEFT_WARNING,
     StageError,
     generate_page,
+    kana_too_long_warning,
     page_seed,
     regenerate_page,
 )
@@ -534,3 +535,37 @@ def test_kana_page_keeps_the_warnings_of_the_first_reading(tmp_path: Path) -> No
     assert page.text == "きょうは いい てんきです。"
     assert page.ruby == []
     assert page.warnings == ["今日: きょう（候補: きょう、こんにち）"]
+
+
+def test_kana_page_longer_than_the_limit_gets_a_warning(tmp_path: Path) -> None:
+    # 35 characters as written, 52 in kana. The limit of 3 to 5 years is 50.
+    text = "森の動物園で、象と虎と熊と鹿と猿と鶏と鳩と鷲を見ました。大喜びでした。"
+
+    store, book_id = make_text_page(tmp_path, text, "3-5")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert page.status == "done"
+    assert page.text == (
+        "もりの どうぶつえんで、ぞうと とらと くまと しかと さると "
+        "にわとりと はとと わしを みました。おおよろこびでした。"
+    )
+    assert page.warnings == [kana_too_long_warning(52, 50)]
+    assert page.warnings == ["かなにすると本文が52文字あり、上限の50文字を超えています"]
+
+
+def test_kana_page_within_the_limit_gets_no_warning(tmp_path: Path) -> None:
+    # 33 characters as written, 49 in kana.
+    text = "森の動物園で、象と虎と熊と鹿と猿と鶏と鳩を見ました。大喜びでした。"
+
+    store, book_id = make_text_page(tmp_path, text, "3-5")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert page.text == (
+        "もりの どうぶつえんで、ぞうと とらと くまと しかと さると "
+        "にわとりと はとを みました。おおよろこびでした。"
+    )
+    assert page.warnings == []

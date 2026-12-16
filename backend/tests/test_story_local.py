@@ -16,8 +16,9 @@ from ehon.models.story_local import (
     extract_json,
     finish_image_prompt,
 )
+from ehon.reading import kana as reading_kana
 from ehon.reading.llm_resolver import LLMResolver
-from ehon.schemas import Book
+from ehon.schemas import AgeRange, Book
 
 SUFFIX = "empty space at the bottom, no text, no letters"
 
@@ -163,7 +164,7 @@ def test_write_page_retries_when_the_text_has_the_alphabet() -> None:
 
     assert draft.text == "コンは うたった。"
     assert len(llm.calls) == 2
-    assert "本文にアルファベットがある。ひらがなとカタカナだけで書く" in llm.calls[1].prompt
+    assert "本文にアルファベットがある。アルファベットは使わない" in llm.calls[1].prompt
 
 
 def test_write_page_fails_when_the_alphabet_stays() -> None:
@@ -228,7 +229,7 @@ def test_write_page_for_0_to_2_uses_the_first_output_when_the_last_is_too_long()
 def test_write_page_for_0_to_2_fails_when_both_outputs_have_the_alphabet() -> None:
     engine, llm = make_engine([page_json("ABCが ぽつぽつ。"), page_json("ｘが ころころ。")])
 
-    with pytest.raises(StoryError, match="ひらがなだけで書く"):
+    with pytest.raises(StoryError, match="本文にアルファベットがある。アルファベットは使わない"):
         engine.write_page(make_book("0-2"), 1, None)
     assert len(llm.calls) == 2
 
@@ -341,12 +342,9 @@ def test_plan_book_retries_after_an_empty_mark() -> None:
     assert "marks" in llm.calls[1].prompt
 
 
-def test_page_prompt_has_onomatopoeia_and_dialogue_rules() -> None:
+def test_page_prompt_has_dialogue_rules() -> None:
     for age_range in AGE_RULES:
         system = prompts.page_system_prompt(age_range)
-        assert "擬音は地の文と句点「。」で区切り" in system
-        assert "擬音を1つだけで1文にしない" in system
-        assert "「きょうは あめ。ぽつぽつ、ざあざあ。」" in system
         assert "会話文は「」で囲み、「」の直前で地の文を句点で終える" in system
         assert "言い切る" in system
         assert "助詞の前に空白を入れない" in system
@@ -354,10 +352,69 @@ def test_page_prompt_has_onomatopoeia_and_dialogue_rules() -> None:
         assert SUFFIX in system
 
 
+def test_page_prompt_for_0_to_2_has_the_onomatopoeia_example() -> None:
+    system = prompts.page_system_prompt("0-2")
+    assert "擬音は地の文と句点「。」で区切り" in system
+    assert "擬音を1つだけで1文にしない" in system
+    assert "「きょうは あめ。ぽつぽつ、ざあざあ。」" in system
+    assert "擬音やくり返しを中心にする" in system
+    assert "ひらがなのみ" not in system
+    assert "擬音は使わなくてよい" not in system
+
+
+def test_page_prompt_for_3_and_up_has_no_onomatopoeia_example() -> None:
+    for age_range in ("3-5", "6-8", "9-11", "12+"):
+        system = prompts.page_system_prompt(age_range)
+        assert "ぽつぽつ" not in system
+        assert "擬音は使わなくてよい。使うときは1ページに1つまでにし" in system
+        assert "擬音やくり返しを中心にする" not in system
+
+
+KANA_AGES: tuple[AgeRange, ...] = ("0-2", "3-5")
+
+
+def kana_age_prompts(age_range: AgeRange) -> list[str]:
+    return [prompts.page_system_prompt(age_range), prompts.plan_system_prompt(age_range)]
+
+
+def test_prompts_for_0_to_5_ask_for_kanji_and_kana() -> None:
+    for age_range in KANA_AGES:
+        for system in kana_age_prompts(age_range):
+            assert "漢字、数字、アルファベットは使わない" not in system
+            assert "ふつうの漢字かなまじりの文で書く" in system
+            assert "かなへの書き換えはアプリが行う" in system
+            assert "アルファベットは使わない" in system
+            assert "ひらがなとカタカナ" not in system
+
+
+def test_plan_prompt_for_0_to_2_has_onomatopoeia_but_not_hiragana_only() -> None:
+    system = prompts.plan_system_prompt("0-2")
+    assert "擬音やくり返しを中心にする" in system
+    assert "ひらがなのみ" not in system
+
+
+def test_kana_age_scripts_cover_the_kana_ages() -> None:
+    assert set(prompts._KANA_AGE_SCRIPTS) == reading_kana.KANA_AGES
+
+
+def test_prompts_for_6_and_up_keep_the_script_rule() -> None:
+    for age_range in ("6-8", "9-11", "12+"):
+        rule = f"文字の使い方: {AGE_RULES[age_range].script}。ふりがなはアプリが付けるので"
+        for system in kana_age_prompts(age_range):
+            assert rule in system
+            assert "漢字かなまじり" not in system
+
+
+def test_plan_prompt_has_the_name_rule() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.plan_system_prompt(age_range)
+        assert "主人公の名前は、その動物や人物に合う、呼びやすい名前にする" in system
+        assert "ほかの動物の鳴き声（「にゃ」「わん」など）を名前に入れない" in system
+
+
 def test_page_prompt_has_age_rule() -> None:
     assert "3〜5歳。1〜2文、50文字まで" in prompts.page_system_prompt("3-5")
     assert "0〜2歳。1文、20文字まで" in prompts.page_system_prompt("0-2")
-    assert "ひらがなのみ" in prompts.page_system_prompt("0-2")
     assert "12歳〜。4〜5文、200文字まで" in prompts.page_system_prompt("12+")
 
 

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from ehon.config import Settings
+from ehon.models.age_rules import AGE_RULES, count_chars
 from ehon.models.factory import Engines, get_engines
 from ehon.pipeline.book import needs_plan, plan_book
 from ehon.pipeline.progress import PLAN_STAGE, STAGES, EventFn, ProgressTracker, Stage
@@ -116,12 +117,19 @@ def _story(run: _Run, on_progress: Progress) -> None:
 KANJI_LEFT_WARNING = "かなにできない漢字が本文に残っています。本文を書き直してください。"
 
 
+def kana_too_long_warning(chars: int, max_chars: int) -> str:
+    """Warning for a page text that is longer than ``max_chars`` once turned into kana."""
+    return f"かなにすると本文が{chars}文字あり、上限の{max_chars}文字を超えています"
+
+
 def _reading(run: _Run, on_progress: Progress) -> None:
     """Make the reading and the furigana of the page.
 
     For 0 to 5 years, the text is written in kana with the furigana first and the
     reading is made again from it, so the saved ruby is empty. The warnings of both
     readings are kept, because a reading guessed for the first one is now the text.
+    The length limit is checked on the text the model wrote (story stage); a kana
+    text longer than the limit only gets a warning.
     """
     age_range = run.book.age_range
     result = generate_reading(run.page.text)
@@ -133,6 +141,9 @@ def _reading(run: _Run, on_progress: Progress) -> None:
         warnings += result.warnings
         if has_kanji(text):
             warnings.append(KANJI_LEFT_WARNING)
+        chars, max_chars = count_chars(text), AGE_RULES[age_range].max_chars
+        if chars > max_chars:
+            warnings.append(kana_too_long_warning(chars, max_chars))
     run.page.reading = result.reading
     run.page.ruby = result.ruby
     run.page.warnings = list(dict.fromkeys(warnings))

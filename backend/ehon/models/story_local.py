@@ -119,8 +119,7 @@ def _parse_page(output: str, age_range: AgeRange) -> PageDraft:
     if age_range not in KANA_AGES:
         return draft
     if _ALPHABET.search(text):
-        script = "ひらがな" if age_range in HIRAGANA_AGES else "ひらがなとカタカナ"
-        raise _InvalidOutput(f"本文にアルファベットがある。{script}だけで書く")
+        raise _InvalidOutput("本文にアルファベットがある。アルファベットは使わない")
     return draft
 
 
