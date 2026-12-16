@@ -249,13 +249,13 @@ def test_art_styles_can_be_changed_without_code(tmp_path: Path) -> None:
     assert build_prompt("watercolor", "a fox", load_art_styles(path)) == "pastel sketch, a fox"
 
 
-def test_runs_without_torch_and_diffusers(tmp_path: Path) -> None:
+def test_runs_without_torch_and_diffusers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # None in sys.modules makes an import fail, even after another test imported the module.
+    for name in ("torch", "diffusers"):
+        monkeypatch.setitem(sys.modules, name, None)
     engine, _, _ = make_engine()
 
     engine.generate("a fox", "watercolor", None, tmp_path / "p.png", 0, None)
-
-    assert "torch" not in sys.modules
-    assert "diffusers" not in sys.modules
 
 
 def test_image_command_with_fake_models(
