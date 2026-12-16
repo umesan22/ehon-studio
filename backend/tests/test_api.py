@@ -60,14 +60,6 @@ def make_pages(client: TestClient, book_id: str) -> dict[str, Any]:
     return response.json()
 
 
-def make_page(client: TestClient, book_id: str, **body: object) -> dict[str, Any]:
-    response = client.post(f"/books/{book_id}/pages", json=body or None)
-    assert response.status_code == 202
-    events = read_events(client, response.json()["job_id"])
-    assert events[-1]["stage"] == "done"
-    return response.json()
-
-
 # Books
 
 
@@ -175,63 +167,9 @@ def test_generate_without_narration_makes_no_audio(client: TestClient) -> None:
     assert [(p["narration"], p["audio"], p["status"]) for p in pages] == [(False, None, "done")] * 3
 
 
-# Adding one page, kept until the screen uses /generate
-
-
-def test_add_page_makes_the_page_and_ends_with_done(client: TestClient) -> None:
+def test_adding_one_page_is_gone(client: TestClient) -> None:
     book = create_book(client)
-    response = client.post(f"/books/{book['id']}/pages")
-    assert response.status_code == 202
-    body = response.json()
-    assert body["page_index"] == 1
-    assert set(body) == {"job_id", "page_index"}
-
-    events = read_events(client, body["job_id"])
-    assert events[-1]["stage"] == "done"
-    assert events[-1]["overall_percent"] == 100
-    overall = [e["overall_percent"] for e in events]
-    assert overall == sorted(overall)
-    assert {e["stage"] for e in events} >= {"story", "reading", "image", "textlayer", "tts"}
-
-    page = client.get(f"/books/{book['id']}").json()["pages"][0]
-    assert page["status"] == "done"
-    assert (page["image"], page["image_with_text"], page["audio"]) == (
-        "page_001.png",
-        "page_001_text.png",
-        "page_001.wav",
-    )
-
-
-def test_pages_get_the_next_index(client: TestClient) -> None:
-    book = create_book(client)
-    assert make_page(client, book["id"])["page_index"] == 1
-    assert make_page(client, book["id"])["page_index"] == 2
-    pages = client.get(f"/books/{book['id']}").json()["pages"]
-    assert [p["index"] for p in pages] == [1, 2]
-
-
-def test_queued_pages_do_not_share_an_index(client: TestClient) -> None:
-    book = create_book(client)
-    first = client.post(f"/books/{book['id']}/pages").json()
-    second = client.post(f"/books/{book['id']}/pages").json()
-    assert (first["page_index"], second["page_index"]) == (1, 2)
-    for job in (first, second):
-        assert read_events(client, job["job_id"])[-1]["stage"] == "done"
-
-
-def test_add_page_without_narration_makes_no_audio(client: TestClient) -> None:
-    book = create_book(client)
-    make_page(client, book["id"], narration=False)
-    page = client.get(f"/books/{book['id']}").json()["pages"][0]
-    assert page["narration"] is False
-    assert page["audio"] is None
-
-
-def test_add_page_uses_the_books_narration_by_default(client: TestClient) -> None:
-    book = create_book(client, narration=False)
-    make_page(client, book["id"])
-    page = client.get(f"/books/{book['id']}").json()["pages"][0]
-    assert page["audio"] is None
+    assert client.post(f"/books/{book['id']}/pages").status_code in (404, 405)
 
 
 def test_unknown_job_is_404(client: TestClient) -> None:

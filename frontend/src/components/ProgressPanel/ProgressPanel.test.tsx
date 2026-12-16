@@ -306,4 +306,30 @@ describe('ProgressPanel', () => {
 
     expect(source.closed).toBe(true)
   })
+
+  it('shows the stage and the page of the job that makes every page of a book', () => {
+    render(<ProgressPanel bookId="b1" jobId="j1" onDone={vi.fn<() => void>()} />)
+
+    lastSource().emit({
+      stage: 'image',
+      label: '絵を描いています（2/5ページ）',
+      overall_percent: 48,
+      page: 2,
+      pages: 5,
+    })
+
+    expect(screen.getByText('絵を描いています（2/5ページ） 48%')).toBeDefined()
+    expect(bar().getAttribute('value')).toBe('48')
+  })
+
+  it('has no もう一度 without a page and tells when the job fails', () => {
+    const onFailed = vi.fn<() => void>()
+    render(<ProgressPanel bookId="b1" jobId="j1" onDone={vi.fn<() => void>()} onFailed={onFailed} />)
+
+    lastSource().emit({ stage: 'failed', label: 'うまく作れませんでした', message: 'plan: no usable plan' })
+
+    expect(screen.getByText('主人公作りで止まりました')).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'もう一度' })).toBeNull()
+    expect(onFailed).toHaveBeenCalledTimes(1)
+  })
 })

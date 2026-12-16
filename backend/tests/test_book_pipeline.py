@@ -12,7 +12,7 @@ from ehon.models import prompts
 from ehon.models.base import BookPlan, PageDraft, ProgressFn
 from ehon.models.factory import Engines
 from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
-from ehon.pipeline.book import MAX_PAGES, generate_book, reference_seed
+from ehon.pipeline.book import generate_book, reference_seed
 from ehon.pipeline.page import StageError, generate_page, page_seed, regenerate_page
 from ehon.pipeline.progress import PLAN_SHARE, ProgressEvent, stage_shares
 from ehon.schemas import AgeRange, ArtStyle, Book, Page
@@ -347,23 +347,6 @@ def data_dir(tmp_path: Path) -> Path:
 @pytest.fixture
 def client(data_dir: Path) -> TestClient:
     return TestClient(create_app(Settings(data_dir=data_dir, fake_models=True)))
-
-
-def test_thirteenth_page_is_409(client: TestClient, data_dir: Path) -> None:
-    book_id = client.post("/books", json={"request_text": "キツネの えほん"}).json()["id"]
-    store = BookStore(data_dir)
-    for index in range(1, MAX_PAGES):
-        store.save_page(book_id, Page(index=index, status="done"))
-
-    twelfth = client.post(f"/books/{book_id}/pages")
-    assert twelfth.status_code == 202
-    assert twelfth.json()["page_index"] == MAX_PAGES
-
-    thirteenth = client.post(f"/books/{book_id}/pages")
-    assert thirteenth.status_code == 409
-    book = client.get(f"/books/{book_id}").json()
-    assert len(book["pages"]) == MAX_PAGES
-    assert read_events(client, twelfth.json()["job_id"])[-1]["stage"] == "done"
 
 
 def read_events(client: TestClient, job_id: str) -> list[dict[str, object]]:

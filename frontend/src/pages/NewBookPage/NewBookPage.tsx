@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router'
-import { addPage, createBook, deleteBook } from '../../api/books'
+import { createBook, deleteBook, generateBook } from '../../api/books'
 import BookForm from '../../components/BookForm/BookForm'
 import type { CreateBookRequest } from '../../types'
 import type { BookPageState } from '../BookPage/BookPage'
@@ -12,10 +12,10 @@ function NewBookPage() {
     const book = await createBook(request)
     let started: BookPageState
     try {
-      const { job_id, page_index } = await addPage(book.id)
-      started = { jobId: job_id, pageIndex: page_index }
+      const { job_id } = await generateBook(book.id)
+      started = { jobId: job_id }
     } catch (error) {
-      // Do not leave a book without pages behind. The page error is the one to report.
+      // Do not leave a book without pages behind. The generate error is the one to report.
       await deleteBook(book.id).catch(() => undefined)
       throw error
     }

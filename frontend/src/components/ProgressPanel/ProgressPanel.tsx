@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { regeneratePage } from '../../api/books'
 import { useJobEvents } from '../../hooks/useJobEvents'
 import type { RegenerateTarget } from '../../types'
@@ -26,21 +26,35 @@ function failedText(message: string, label: string): string {
 
 type Props = {
   bookId: string
-  pageIndex: number
+  // The page the job makes. Without it, as for the job that makes every page of a book,
+  // a failed job has no もう一度.
+  pageIndex?: number
   jobId: string
   onDone: () => void
+  onFailed?: () => void
   // What もう一度 makes again: the part the failed job was making.
   retryTarget?: RegenerateTarget
 }
 
-function ProgressPanel({ bookId, pageIndex, jobId, onDone, retryTarget = 'all' }: Props) {
+function ProgressPanel({ bookId, pageIndex, jobId, onDone, onFailed, retryTarget = 'all' }: Props) {
   const [retryJob, setRetryJob] = useState<{ from: string; to: string } | null>(null)
   const currentJobId = retryJob?.from === jobId ? retryJob.to : jobId
   const event = useJobEvents(currentJobId, onDone)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState(false)
+  const onFailedRef = useRef(onFailed)
+  const failed = event?.stage === 'failed'
+
+  useEffect(() => {
+    onFailedRef.current = onFailed
+  }, [onFailed])
+
+  useEffect(() => {
+    if (failed) onFailedRef.current?.()
+  }, [failed, currentJobId])
 
   async function handleRetry(): Promise<void> {
+    if (pageIndex === undefined) return
     setRetrying(true)
     setRetryError(false)
     try {
@@ -58,9 +72,11 @@ function ProgressPanel({ bookId, pageIndex, jobId, onDone, retryTarget = 'all' }
       <section>
         <p>{failedText(event.message, event.label)}</p>
         {retryError && <p role="alert">{RETRY_FAILED_MESSAGE}</p>}
-        <button type="button" onClick={handleRetry} disabled={retrying}>
-          もう一度
-        </button>
+        {pageIndex !== undefined && (
+          <button type="button" onClick={handleRetry} disabled={retrying}>
+            もう一度
+          </button>
+        )}
       </section>
     )
   }

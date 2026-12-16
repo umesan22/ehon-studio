@@ -121,3 +121,36 @@ export const RetryFails: Story = {
     }
   },
 }
+
+const BOOK_JOB: ProgressEvent[] = [
+  event('plan', '主人公を考えています', 0, 0),
+  event('plan', '主人公を考えています', 15, 100),
+  event('loading', 'おはなしのモデルを準備しています', 15),
+  event('story', 'おはなしを考えています（1/3ページ）', 17, 100),
+  event('story', 'おはなしを考えています（2/3ページ）', 20, 100),
+  event('story', 'おはなしを考えています（3/3ページ）', 23, 100),
+  event('reading', '読み方を確認しています（3/3ページ）', 27, 100),
+  event('loading', '絵のモデルを準備しています', 27),
+  event('image', '主人公の絵を描いています', 39, 100),
+  event('image', '絵を描いています（1/3ページ）', 50, 100),
+  event('image', '絵を描いています（2/3ページ）', 62, 100),
+  event('image', '絵を描いています（3/3ページ）', 74, 100),
+  event('textlayer', '文字を入れています（3/3ページ）', 78, 100),
+  event('loading', '声のモデルを準備しています', 78),
+  event('tts', '読み上げを録音しています（1/3ページ）', 85, 100),
+  event('tts', '読み上げを録音しています（2/3ページ）', 92, 100),
+  event('tts', '読み上げを録音しています（3/3ページ）', 100, 100),
+  event('done', 'できあがりました', 100, 100),
+]
+
+export const WholeBook: Story = {
+  name: '絵本をまとめて作る',
+  args: { pageIndex: undefined },
+  beforeEach: fakeServer({ job: BOOK_JOB }, 700),
+}
+
+export const WholeBookFails: Story = {
+  name: '絵本をまとめて作るのに失敗する',
+  args: { pageIndex: undefined },
+  beforeEach: fakeServer({ job: [event('failed', 'うまく作れませんでした', 0, 0, 'plan: no usable plan')] }, 0),
+}

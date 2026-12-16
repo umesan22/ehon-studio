@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from ehon.api import AppState, get_state
 from ehon.api.routes_reading import dictionary_paths
 from ehon.pipeline.book import MAX_PAGES, MIN_PAGES, generate_book
-from ehon.pipeline.page import RegenerateTarget, generate_page, regenerate_page
+from ehon.pipeline.page import RegenerateTarget, regenerate_page
 from ehon.pipeline.progress import EventFn
 from ehon.reading.pipeline import generate_reading
 from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Book, Page
@@ -22,7 +22,7 @@ State = Annotated[AppState, Depends(get_state)]
 # The only files of a book folder that are served: pictures, audio and the reference picture.
 FILE_NAME_PATTERN = re.compile(r"page_\d{3,}(?:\.png|_text\.png|\.wav)|reference\.png")
 
-# Two requests must not start pages of the same book at the same time.
+# Two requests must not both start making the pages of the same book.
 _generate_lock = threading.Lock()
 
 
@@ -33,16 +33,6 @@ class CreateBookRequest(BaseModel):
     narration: bool = True
     # strict: 3.5 or "5" is not a page count.
     page_count: Annotated[int, Field(strict=True, ge=MIN_PAGES, le=MAX_PAGES)] = DEFAULT_PAGE_COUNT
-
-
-class AddPageRequest(BaseModel):
-    # The book's narration when None.
-    narration: bool | None = None
-
-
-class AddPageResponse(BaseModel):
-    job_id: str
-    page_index: int
 
 
 class EditPageRequest(BaseModel):
@@ -138,45 +128,6 @@ def generate(book_id: str, state: State) -> JobResponse:
                 state.end_page_job(book_id, index)
 
     return JobResponse(job_id=state.jobs.submit(job))
-
-
-@router.post("/books/{book_id}/pages", status_code=202)
-def add_page(book_id: str, state: State, body: AddPageRequest | None = None) -> AddPageResponse:
-    """Queue the next page of the book. The page is saved as pending right away.
-
-    409 when the book already has MAX_PAGES pages. Kept until the screen uses
-    POST /books/{book_id}/generate.
-    """
-    narration = body.narration if body is not None else None
-    with _generate_lock:
-        book = _book(state, book_id)
-        if len(book.pages) >= MAX_PAGES:
-            raise HTTPException(status_code=409, detail=f"a book has at most {MAX_PAGES} pages")
-        if narration is None:
-            narration = book.narration
-        index = max((p.index for p in book.pages), default=0) + 1
-        # Counted before the pending page is saved, so a PATCH never sees it without its job.
-        state.start_page_job(book_id, index)
-        try:
-            state.store.save_page(book_id, Page(index=index, narration=narration))
-        except BaseException:
-            state.end_page_job(book_id, index)
-            raise
-
-    def job(emit: EventFn) -> None:
-        try:
-            generate_page(
-                book_id,
-                index,
-                narration=narration,
-                store=state.store,
-                engines=state.engines,
-                on_event=emit,
-            )
-        finally:
-            state.end_page_job(book_id, index)
-
-    return AddPageResponse(job_id=state.jobs.submit(job), page_index=index)
 
 
 @router.patch("/books/{book_id}/pages/{index}")

@@ -19,8 +19,20 @@ const STYLE_OPTIONS: { value: ArtStyle; label: string }[] = [
   { value: 'oil', label: '油絵風' },
 ]
 
+// Mirrors MIN_PAGES, MAX_PAGES and DEFAULT_PAGE_COUNT in the backend (pipeline/book.py, schemas.py).
+export const MIN_PAGES = 3
+export const MAX_PAGES = 12
+const DEFAULT_PAGE_COUNT = 5
+
 const EMPTY_MESSAGE = '作りたい絵本を入力してください'
+const PAGE_COUNT_MESSAGE = `ページ数は${MIN_PAGES}から${MAX_PAGES}までの整数で入力してください`
 const FAILED_MESSAGE = '絵本を作れませんでした。サーバーの状態を確かめてください'
+
+function parsePageCount(value: string): number | null {
+  if (!/^\d+$/.test(value.trim())) return null
+  const count = Number(value)
+  return count >= MIN_PAGES && count <= MAX_PAGES ? count : null
+}
 
 type Props = {
   onSubmit: (request: CreateBookRequest) => Promise<void>
@@ -31,6 +43,8 @@ function BookForm({ onSubmit }: Props) {
   const [ageRange, setAgeRange] = useState<AgeRange>('3-5')
   const [artStyle, setArtStyle] = useState<ArtStyle>('watercolor')
   const [narration, setNarration] = useState(true)
+  // Kept as typed, so a wrong value can be shown and checked on submit.
+  const [pageCount, setPageCount] = useState(String(DEFAULT_PAGE_COUNT))
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const ageHint = AGE_OPTIONS.find((o) => o.value === ageRange)?.hint
@@ -42,10 +56,21 @@ function BookForm({ onSubmit }: Props) {
       setError(EMPTY_MESSAGE)
       return
     }
+    const pages = parsePageCount(pageCount)
+    if (pages === null) {
+      setError(PAGE_COUNT_MESSAGE)
+      return
+    }
     setError(null)
     setSubmitting(true)
     try {
-      await onSubmit({ request_text: text, age_range: ageRange, art_style: artStyle, narration })
+      await onSubmit({
+        request_text: text,
+        age_range: ageRange,
+        art_style: artStyle,
+        narration,
+        page_count: pages,
+      })
     } catch {
       setError(FAILED_MESSAGE)
       setSubmitting(false)
@@ -53,7 +78,7 @@ function BookForm({ onSubmit }: Props) {
   }
 
   return (
-    // noValidate: the empty check shows our own message instead of the browser's.
+    // noValidate: the checks show our own messages instead of the browser's.
     <form onSubmit={handleSubmit} noValidate>
       <div>
         <label htmlFor="request-text">作りたい絵本</label>
@@ -90,6 +115,18 @@ function BookForm({ onSubmit }: Props) {
             </option>
           ))}
         </select>
+      </div>
+      <div>
+        <label htmlFor="page-count">ページ数</label>
+        <input
+          id="page-count"
+          type="number"
+          min={MIN_PAGES}
+          max={MAX_PAGES}
+          step={1}
+          value={pageCount}
+          onChange={(e) => setPageCount(e.target.value)}
+        />
       </div>
       <fieldset>
         <legend>読み上げ</legend>

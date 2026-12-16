@@ -21,6 +21,10 @@ function select(label: string): HTMLSelectElement {
   return screen.getByLabelText(label) as HTMLSelectElement
 }
 
+function pageCount(): HTMLInputElement {
+  return screen.getByLabelText('ページ数') as HTMLInputElement
+}
+
 function radio(name: string): HTMLInputElement {
   return screen.getByRole('radio', { name }) as HTMLInputElement
 }
@@ -51,6 +55,37 @@ describe('BookForm', () => {
     expect(select('絵のタッチ').value).toBe('watercolor')
     expect(radio('要').checked).toBe(true)
     expect(radio('不要').checked).toBe(false)
+    expect(pageCount().value).toBe('5')
+    expect([pageCount().type, pageCount().min, pageCount().max, pageCount().step]).toEqual([
+      'number',
+      '3',
+      '12',
+      '1',
+    ])
+  })
+
+  it.each(['2', '13', '3.5', '', 'abc'])('does not submit %j pages and shows a message', (value) => {
+    const onSubmit = vi.fn<(r: CreateBookRequest) => Promise<void>>()
+    render(<BookForm onSubmit={onSubmit} />)
+
+    fireEvent.change(textArea(), { target: { value: 'キツネの絵本' } })
+    fireEvent.change(pageCount(), { target: { value } })
+    fireEvent.click(submitButton())
+
+    expect(screen.getByRole('alert').textContent).toBe('ページ数は3から12までの整数で入力してください')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it.each([3, 12])('submits %i pages', async (count) => {
+    const onSubmit = vi.fn<(r: CreateBookRequest) => Promise<void>>().mockResolvedValue()
+    render(<BookForm onSubmit={onSubmit} />)
+
+    fireEvent.change(textArea(), { target: { value: 'キツネの絵本' } })
+    fireEvent.change(pageCount(), { target: { value: String(count) } })
+    fireEvent.click(submitButton())
+
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0].page_count).toBe(count)
   })
 
   it('lists every age range and art style', () => {
@@ -123,6 +158,7 @@ describe('BookForm', () => {
       age_range: '3-5',
       art_style: 'watercolor',
       narration: true,
+      page_count: 5,
     })
   })
 
@@ -134,6 +170,7 @@ describe('BookForm', () => {
     fireEvent.change(select('対象年齢'), { target: { value: '12+' } })
     fireEvent.change(select('絵のタッチ'), { target: { value: 'paper_cutout' } })
     fireEvent.click(radio('不要'))
+    fireEvent.change(pageCount(), { target: { value: '8' } })
     fireEvent.click(submitButton())
 
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
@@ -142,6 +179,7 @@ describe('BookForm', () => {
       age_range: '12+',
       art_style: 'paper_cutout',
       narration: false,
+      page_count: 8,
     })
   })
 })
@@ -158,11 +196,24 @@ describe('NewBookPage', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('creates the book, queues the first page and moves to the book screen', async () => {
+  it('does not call the API when the page count is wrong', () => {
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+    renderNewBookPage()
+
+    fireEvent.change(textArea(), { target: { value: 'キツネの絵本' } })
+    fireEvent.change(pageCount(), { target: { value: '13' } })
+    fireEvent.click(submitButton())
+
+    expect(screen.getByRole('alert').textContent).toBe('ページ数は3から12までの整数で入力してください')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('creates the book, starts making its pages and moves to the book screen', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'b1', pages: [] }), { status: 201 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ job_id: 'j1', page_index: 1 }), { status: 202 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ job_id: 'j1' }), { status: 202 }))
     vi.stubGlobal('fetch', fetchMock)
     renderNewBookPage()
 
@@ -179,10 +230,11 @@ describe('NewBookPage', () => {
       age_range: '3-5',
       art_style: 'watercolor',
       narration: true,
+      page_count: 5,
     })
-    const [pagesUrl, pagesInit] = fetchMock.mock.calls[1]
-    expect(pagesUrl).toBe(`${API_BASE}/books/b1/pages`)
-    expect(pagesInit?.method).toBe('POST')
+    const [generateUrl, generateInit] = fetchMock.mock.calls[1]
+    expect(generateUrl).toBe(`${API_BASE}/books/b1/generate`)
+    expect(generateInit?.method).toBe('POST')
   })
 
   it('shows an error and stays when creating the book fails', async () => {
@@ -200,7 +252,7 @@ describe('NewBookPage', () => {
     expect(screen.queryByText('book screen')).toBeNull()
   })
 
-  it('deletes the new book when queueing its first page fails', async () => {
+  it('deletes the new book when starting its pages fails', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'b1', pages: [] }), { status: 201 }))
