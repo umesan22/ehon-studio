@@ -180,7 +180,8 @@ def test_only_one_use_at_a_time() -> None:
 
 
 def test_works_without_torch(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delitem(sys.modules, "torch", raising=False)
+    # None in sys.modules makes an import fail, even after another test imported the module.
+    monkeypatch.setitem(sys.modules, "torch", None)
     manager = ModelManager()
     loader = Loader()
 
@@ -190,7 +191,6 @@ def test_works_without_torch(monkeypatch: pytest.MonkeyPatch) -> None:
         pass
 
     assert loader.models["a"].closed
-    assert "torch" not in sys.modules
 
 
 def test_empties_gpu_cache_when_torch_is_imported(monkeypatch: pytest.MonkeyPatch) -> None:

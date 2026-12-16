@@ -164,13 +164,13 @@ def test_reloads_the_model_after_release(tmp_path: Path) -> None:
     assert backend.events.count("load_model") == 2
 
 
-def test_runs_without_torch_and_misaki(tmp_path: Path) -> None:
+def test_runs_without_torch_and_misaki(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # None in sys.modules makes an import fail, even after another test imported the module.
+    for name in ("torch", "misaki"):
+        monkeypatch.setitem(sys.modules, name, None)
     engine, _, _ = make_engine()
 
     engine.synthesize("むかしむかし、もりの おくに。", tmp_path / "out.wav", None)
-
-    assert "torch" not in sys.modules
-    assert "misaki" not in sys.modules
 
 
 @pytest.fixture

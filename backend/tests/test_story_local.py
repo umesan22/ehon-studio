@@ -515,13 +515,13 @@ def test_age_rules_table() -> None:
     assert count_chars("きょうは あめ。\nぽつぽつ") == 11
 
 
-def test_runs_without_transformers_and_torch() -> None:
+def test_runs_without_transformers_and_torch(monkeypatch: pytest.MonkeyPatch) -> None:
+    # None in sys.modules makes an import fail, even after another test imported the module.
+    for name in ("transformers", "torch"):
+        monkeypatch.setitem(sys.modules, name, None)
     engine, _ = make_engine([page_json("コンは ねました。")])
 
     engine.write_page(make_book(), 1, None)
-
-    assert "transformers" not in sys.modules
-    assert "torch" not in sys.modules
 
 
 def test_llm_resolver_picks_the_answer() -> None:
@@ -559,6 +559,9 @@ class StandInModel:
 
 
 def test_default_generate_text_uses_the_manager(monkeypatch: pytest.MonkeyPatch) -> None:
+    # None in sys.modules makes an import fail, even after another test imported the module.
+    for name in ("torch", "transformers"):
+        monkeypatch.setitem(sys.modules, name, None)
     model = StandInModel()
     monkeypatch.setattr(story_local, "load_story_model", lambda: model)
     manager = ModelManager(keep_loaded=False)
@@ -572,8 +575,6 @@ def test_default_generate_text_uses_the_manager(monkeypatch: pytest.MonkeyPatch)
         (prompts.page_system_prompt("3-5"), prompts.page_user_prompt(book, 1))
     ]
     assert manager.loaded == ["story"]
-    assert "torch" not in sys.modules
-    assert "transformers" not in sys.modules
 
 
 def test_story_command_prints_plan_and_page(

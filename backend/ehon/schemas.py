@@ -57,3 +57,45 @@ class Book(BaseModel):
     reference_image: str | None = None
     created_at: datetime = Field(default_factory=_now)
     pages: list[Page] = Field(default_factory=list)
+
+
+BookStatus = Literal["making", "done", "failed"]
+
+
+class BookSummary(BaseModel):
+    """What the list of books shows of one book, without the contents of its pages."""
+
+    id: str
+    title: str
+    request_text: str
+    age_range: AgeRange
+    art_style: ArtStyle
+    # Pages that are saved, not Book.page_count.
+    page_count: int
+    cover: str | None
+    status: BookStatus
+    created_at: datetime
+
+    @classmethod
+    def from_book(cls, book: Book) -> "BookSummary":
+        first = min(book.pages, key=lambda p: p.index, default=None)
+        cover = (first.image_with_text or first.image) if first is not None else None
+        statuses = {page.status for page in book.pages}
+        status: BookStatus
+        if not statuses or statuses & {"pending", "running"}:
+            status = "making"
+        elif "failed" in statuses:
+            status = "failed"
+        else:
+            status = "done"
+        return cls(
+            id=book.id,
+            title=book.title,
+            request_text=book.request_text,
+            age_range=book.age_range,
+            art_style=book.art_style,
+            page_count=len(book.pages),
+            cover=cover,
+            status=status,
+            created_at=book.created_at,
+        )
