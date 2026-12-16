@@ -21,7 +21,7 @@ from ehon.models.base import ImageEngine, StoryEngine, TTSEngine
 from ehon.models.factory import get_engines
 from ehon.pipeline.page import StageError, generate_page
 from ehon.pipeline.progress import ProgressEvent
-from ehon.schemas import AgeRange, ArtStyle, Book
+from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Book
 from ehon.storage.books import BookStore
 
 HOST = "127.0.0.1"
@@ -110,7 +110,7 @@ def run_image(prompt: str, style: ArtStyle, out: Path, seed: int, reference: Pat
 def run_story(theme: str, age_range: AgeRange) -> None:
     """Print the plan of a book and the text and image prompt of its first page."""
     engine = _story_engine()
-    plan = engine.plan_book(theme, age_range)
+    plan = engine.plan_book(theme, age_range, DEFAULT_PAGE_COUNT)
     book = Book(
         id="cli",
         request_text=theme,

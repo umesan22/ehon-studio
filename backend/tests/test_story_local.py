@@ -301,7 +301,7 @@ PLAN = {
 def test_plan_book_from_one_word() -> None:
     engine, llm = make_engine([json.dumps(PLAN, ensure_ascii=False)])
 
-    plan = engine.plan_book("キツネ", "3-5")
+    plan = engine.plan_book("キツネ", "3-5", 5)
 
     assert plan.title == "コンと どんぐり"
     assert plan.character_sheet == (
@@ -312,8 +312,35 @@ def test_plan_book_from_one_word() -> None:
     ]
     assert plan.reference_prompt.startswith("a small orange fox, with a big green scarf")
     assert "no text" in plan.reference_prompt
-    assert llm.calls[0].system == prompts.plan_system_prompt("3-5")
+    assert llm.calls[0].system == prompts.plan_system_prompt("3-5", 5)
     assert "キツネ" in llm.calls[0].prompt
+
+
+def test_reference_prompt_uses_the_look_of_the_character_sheet() -> None:
+    sheet = "コン: a small orange fox, with a big green scarf"
+    assert prompts.reference_prompt(sheet) == (
+        "a small orange fox, with a big green scarf, full body, standing, front view, "
+        "plain white background, no text, no letters"
+    )
+
+
+def test_reference_prompt_uses_a_sheet_without_a_name_whole() -> None:
+    assert prompts.reference_prompt("a small orange fox named Kon") == (
+        "a small orange fox named Kon, full body, standing, front view, "
+        "plain white background, no text, no letters"
+    )
+
+
+def test_plan_reference_prompt_is_made_from_its_character_sheet() -> None:
+    engine, _ = make_engine([json.dumps(PLAN, ensure_ascii=False)])
+
+    plan = engine.plan_book("キツネ", "3-5", 5)
+
+    assert plan.reference_prompt == (
+        "a small orange fox, with a big green scarf, a tall red hat, shiny yellow boots, "
+        "full body, standing, front view, plain white background, no text, no letters"
+    )
+    assert plan.reference_prompt == prompts.reference_prompt(plan.character_sheet)
 
 
 def test_plan_book_retries_when_marks_are_not_three() -> None:
@@ -322,7 +349,7 @@ def test_plan_book_retries_when_marks_are_not_three() -> None:
         [json.dumps(wrong, ensure_ascii=False), json.dumps(PLAN, ensure_ascii=False)]
     )
 
-    plan = engine.plan_book("キツネ", "3-5")
+    plan = engine.plan_book("キツネ", "3-5", 5)
 
     assert plan.title == "コンと どんぐり"
     assert len(llm.calls) == 2
@@ -335,11 +362,65 @@ def test_plan_book_retries_after_an_empty_mark() -> None:
         [json.dumps(wrong, ensure_ascii=False), json.dumps(PLAN, ensure_ascii=False)]
     )
 
-    plan = engine.plan_book("キツネ", "3-5")
+    plan = engine.plan_book("キツネ", "3-5", 5)
 
     assert plan.character_sheet.endswith("a big green scarf, a tall red hat, shiny yellow boots")
     assert len(llm.calls) == 2
     assert "marks" in llm.calls[1].prompt
+
+
+def test_plan_book_makes_one_synopsis_line_per_page() -> None:
+    three = {**PLAN, "synopsis": PLAN["synopsis"][:3]}
+    engine, llm = make_engine([json.dumps(three, ensure_ascii=False)])
+
+    plan = engine.plan_book("キツネ", "3-5", 3)
+
+    assert plan.synopsis.splitlines() == [
+        f"{i}. {line}" for i, line in enumerate(PLAN["synopsis"][:3], 1)
+    ]
+    assert llm.calls[0].system == prompts.plan_system_prompt("3-5", 3)
+
+
+def test_plan_book_retries_when_the_synopsis_has_other_pages() -> None:
+    engine, llm = make_engine(
+        [
+            json.dumps(PLAN, ensure_ascii=False),
+            json.dumps({**PLAN, "synopsis": PLAN["synopsis"][:3]}, ensure_ascii=False),
+        ]
+    )
+
+    plan = engine.plan_book("キツネ", "3-5", 3)
+
+    assert len(plan.synopsis.splitlines()) == 3
+    assert len(llm.calls) == 2
+    assert "synopsis が5つある。3つにする" in llm.calls[1].prompt
+
+
+def test_plan_book_fails_when_the_synopsis_never_has_the_pages() -> None:
+    output = json.dumps(PLAN, ensure_ascii=False)
+    engine, _ = make_engine([output, output])
+
+    with pytest.raises(StoryError):
+        engine.plan_book("キツネ", "3-5", 12)
+
+
+@pytest.mark.parametrize("page_count", [3, 5, 12])
+def test_plan_prompt_asks_for_the_pages_and_an_ending(page_count: int) -> None:
+    system = prompts.plan_system_prompt("3-5", page_count)
+    assert f"{page_count}ページの絵本の設定を決めます" in system
+    assert f"synopsis は{page_count}つ" in system
+    assert f"{page_count}ページ目のあらすじ" in system
+    assert f"{page_count + 1}ページ目のあらすじ" not in system
+    assert "始まり、出来事、終わりのある話にする" in system
+    assert f"最後の{page_count}ページ目で話を終える（結末にする）" in system
+
+
+def test_page_prompt_says_the_last_page_ends_the_story() -> None:
+    book = Book(id="0000000a", request_text="キツネの えほん", page_count=3)
+    assert "書くページ: 3ページ目（最後のページ。このページで話を終える）" in (
+        prompts.page_user_prompt(book, 3)
+    )
+    assert prompts.page_user_prompt(book, 2).endswith("書くページ: 2ページ目")
 
 
 def test_page_prompt_has_dialogue_rules() -> None:
@@ -374,7 +455,7 @@ KANA_AGES: tuple[AgeRange, ...] = ("0-2", "3-5")
 
 
 def kana_age_prompts(age_range: AgeRange) -> list[str]:
-    return [prompts.page_system_prompt(age_range), prompts.plan_system_prompt(age_range)]
+    return [prompts.page_system_prompt(age_range), prompts.plan_system_prompt(age_range, 5)]
 
 
 def test_prompts_for_0_to_5_ask_for_kanji_and_kana() -> None:
@@ -388,7 +469,7 @@ def test_prompts_for_0_to_5_ask_for_kanji_and_kana() -> None:
 
 
 def test_plan_prompt_for_0_to_2_has_onomatopoeia_but_not_hiragana_only() -> None:
-    system = prompts.plan_system_prompt("0-2")
+    system = prompts.plan_system_prompt("0-2", 5)
     assert "擬音やくり返しを中心にする" in system
     assert "ひらがなのみ" not in system
 
@@ -407,7 +488,7 @@ def test_prompts_for_6_and_up_keep_the_script_rule() -> None:
 
 def test_plan_prompt_has_the_name_rule() -> None:
     for age_range in AGE_RULES:
-        system = prompts.plan_system_prompt(age_range)
+        system = prompts.plan_system_prompt(age_range, 5)
         assert "主人公の名前は、その動物や人物に合う、呼びやすい名前にする" in system
         assert "ほかの動物の鳴き声（「にゃ」「わん」など）を名前に入れない" in system
 

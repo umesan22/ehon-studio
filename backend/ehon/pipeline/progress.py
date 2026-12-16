@@ -1,8 +1,13 @@
-"""Progress of one page: the percent of each stage and of the whole page.
+"""Progress of one page or of a whole book: the percent of each stage and of the whole.
 
 The overall percent is the sum of each stage's share times its own percent.
 It never goes back, even when a stage starts again after a failure.
 The "plan" stage runs only before the first page of a book and takes PLAN_SHARE.
+
+When the pages of a book are made together (pipeline/book.py), each stage runs
+on every page before the next stage starts. A stage's percent is then the share
+of its pages that are finished, and the reference picture counts as one more
+picture of the "image" stage, before the first page.
 """
 
 from collections.abc import Callable, Sequence
@@ -53,6 +58,7 @@ LOADING_LABELS: dict[Stage, str] = {
     "image": "絵のモデルを準備しています",
     "tts": "声のモデルを準備しています",
 }
+REFERENCE_LABEL = "主人公の絵を描いています"
 DONE_LABEL = "できあがりました"
 FAILED_LABEL = "うまく作れませんでした"
 
@@ -65,6 +71,9 @@ class ProgressEvent(BaseModel):
     stage_percent: int
     overall_percent: int
     message: str = ""
+    # The page being made and the pages of the book, when the pages of a book are made together.
+    page: int | None = None
+    pages: int | None = None
 
 
 EventFn = Callable[[ProgressEvent], None]
@@ -98,9 +107,19 @@ class ProgressTracker:
 
     ``stages`` are the stages that will run, in order. An event equal to the
     previous one is not sent again.
+
+    ``pages`` is the number of pages when every stage runs on the pages of a
+    whole book. The ``page`` given to update and the other methods is then the
+    page being made, or None for "plan" and the reference picture. Without
+    ``pages``, ``page`` is ignored.
     """
 
-    def __init__(self, stages: Sequence[Stage], on_event: EventFn | None) -> None:
+    def __init__(
+        self, stages: Sequence[Stage], on_event: EventFn | None, pages: int | None = None
+    ) -> None:
+        if pages is not None and pages < 1:
+            raise ValueError("pages must be 1 or more")
+        self._pages = pages
         self._shares = stage_shares(stages)
         self._starts: dict[Stage, Fraction] = {}
         start = Fraction(0)
@@ -115,13 +134,43 @@ class ProgressTracker:
     def overall_percent(self) -> int:
         return self._overall
 
-    def _emit(self, stage: EventStage, label: str, stage_percent: int, message: str = "") -> None:
+    def _page(self, page: int | None) -> int | None:
+        return page if self._pages is not None else None
+
+    def _fraction(self, stage: Stage, page: int | None, percent: Fraction) -> Fraction:
+        """How much of ``stage`` is finished, from 0 to 1."""
+        part = percent / 100
+        if self._pages is None or stage == PLAN_STAGE:
+            return part
+        if stage == "image":
+            # Slot 0 is the reference picture; page n is slot n.
+            slot = page if page is not None else 0
+            return (slot + part) / (self._pages + 1)
+        if page is None:
+            return part
+        return (page - 1 + part) / self._pages
+
+    def _label(self, label: str, page: int | None) -> str:
+        if self._pages is None or page is None:
+            return label
+        return f"{label}（{page}/{self._pages}ページ）"
+
+    def _emit(
+        self,
+        stage: EventStage,
+        label: str,
+        stage_percent: int,
+        message: str = "",
+        page: int | None = None,
+    ) -> None:
         event = ProgressEvent(
             stage=stage,
             label=label,
             stage_percent=stage_percent,
             overall_percent=self._overall,
             message=message,
+            page=self._page(page),
+            pages=self._pages,
         )
         if event == self._last:
             return
@@ -129,24 +178,29 @@ class ProgressTracker:
         if self._on_event is not None:
             self._on_event(event)
 
-    def update(self, stage: Stage, done: int, total: int) -> None:
-        """Report that ``done`` of ``total`` units of ``stage`` are finished."""
+    def update(self, stage: Stage, done: int, total: int, page: int | None = None) -> None:
+        """Report that ``done`` of ``total`` units of ``stage`` (on ``page``) are finished."""
         percent = _percent(done, total)
-        overall = self._starts[stage] + self._shares[stage] * percent / 100
+        fraction = self._fraction(stage, page, percent)
+        overall = self._starts[stage] + self._shares[stage] * fraction
         self._overall = max(self._overall, floor(overall))
-        self._emit(stage, STAGE_LABELS[stage], floor(percent))
+        if self._pages is not None and stage == "image" and page is None:
+            label = REFERENCE_LABEL
+        else:
+            label = self._label(STAGE_LABELS[stage], page)
+        self._emit(stage, label, floor(percent), page=page)
 
-    def start(self, stage: Stage) -> None:
-        """Report that ``stage`` starts (again) at 0 percent."""
-        self.update(stage, 0, 1)
+    def start(self, stage: Stage, page: int | None = None) -> None:
+        """Report that ``stage`` (on ``page``) starts (again) at 0 percent."""
+        self.update(stage, 0, 1, page)
 
-    def finish(self, stage: Stage) -> None:
-        """Report that ``stage`` is finished."""
-        self.update(stage, 1, 1)
+    def finish(self, stage: Stage, page: int | None = None) -> None:
+        """Report that ``stage`` (on ``page``) is finished."""
+        self.update(stage, 1, 1, page)
 
-    def loading(self, stage: Stage) -> None:
+    def loading(self, stage: Stage, page: int | None = None) -> None:
         """Report that the model of ``stage`` is being loaded. The percent stays."""
-        self._emit("loading", LOADING_LABELS[stage], 0)
+        self._emit("loading", LOADING_LABELS[stage], 0, page=page)
 
     def done(self, message: str = "") -> None:
         """Report that every stage is finished."""

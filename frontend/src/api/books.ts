@@ -1,4 +1,4 @@
-import type { AddPageResponse, Book, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
+import type { Book, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
 import { API_BASE } from './client'
 
 export async function createBook(request: CreateBookRequest): Promise<Book> {
@@ -38,14 +38,14 @@ export async function editPageText(bookId: string, pageIndex: number, text: stri
   return (await response.json()) as Page
 }
 
-export async function addPage(bookId: string): Promise<AddPageResponse> {
-  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/pages`, {
+export async function generateBook(bookId: string): Promise<JobResponse> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/generate`, {
     method: 'POST',
   })
   if (!response.ok) {
-    throw new Error(`POST /books/${bookId}/pages failed: ${response.status}`)
+    throw new Error(`POST /books/${bookId}/generate failed: ${response.status}`)
   }
-  return (await response.json()) as AddPageResponse
+  return (await response.json()) as JobResponse
 }
 
 export async function deleteBook(bookId: string): Promise<void> {

@@ -23,7 +23,7 @@ from ehon.pipeline.progress import EventFn, ProgressEvent
 
 TIMEOUT = 5.0
 
-BOOK_DEFAULTS = {"age_range": "3-5", "art_style": "watercolor", "narration": True}
+BOOK_DEFAULTS = {"age_range": "3-5", "art_style": "watercolor", "narration": True, "page_count": 5}
 
 
 @pytest.fixture
@@ -52,8 +52,8 @@ def read_events(client: TestClient, job_id: str) -> list[dict[str, Any]]:
     return [json.loads(line.removeprefix("data: ")) for line in lines]
 
 
-def make_page(client: TestClient, book_id: str, **body: object) -> dict[str, Any]:
-    response = client.post(f"/books/{book_id}/pages", json=body or None)
+def make_pages(client: TestClient, book_id: str) -> dict[str, Any]:
+    response = client.post(f"/books/{book_id}/generate")
     assert response.status_code == 202
     events = read_events(client, response.json()["job_id"])
     assert events[-1]["stage"] == "done"
@@ -80,6 +80,22 @@ def test_create_book_without_request_text_is_422(client: TestClient, body: dict[
     assert client.post("/books", json=body).status_code == 422
 
 
+@pytest.mark.parametrize("page_count", [3, 12])
+def test_create_book_keeps_the_page_count(
+    client: TestClient, data_dir: Path, page_count: int
+) -> None:
+    book = create_book(client, page_count=page_count)
+    assert book["page_count"] == page_count
+    saved = json.loads((data_dir / "books" / book["id"] / "book.json").read_text(encoding="utf-8"))
+    assert saved["page_count"] == page_count
+
+
+@pytest.mark.parametrize("page_count", [2, 13, 3.5, "5", None])
+def test_create_book_with_a_wrong_page_count_is_422(client: TestClient, page_count: object) -> None:
+    response = client.post("/books", json={"request_text": "キツネ", "page_count": page_count})
+    assert response.status_code == 422
+
+
 def test_create_book_with_unknown_style_is_422(client: TestClient) -> None:
     response = client.post("/books", json={"request_text": "キツネ", "art_style": "pixel"})
     assert response.status_code == 422
@@ -97,66 +113,63 @@ def test_list_and_get_books(client: TestClient) -> None:
 @pytest.mark.parametrize("book_id", ["0000abcd", "not-an-id"])
 def test_unknown_book_is_404(client: TestClient, book_id: str) -> None:
     assert client.get(f"/books/{book_id}").status_code == 404
-    assert client.post(f"/books/{book_id}/pages").status_code == 404
+    assert client.post(f"/books/{book_id}/generate").status_code == 404
 
 
 # Pages and events
 
 
-def test_add_page_makes_the_page_and_ends_with_done(client: TestClient) -> None:
-    book = create_book(client)
-    response = client.post(f"/books/{book['id']}/pages")
+def test_generate_makes_every_page_and_ends_with_done(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    response = client.post(f"/books/{book['id']}/generate")
     assert response.status_code == 202
-    body = response.json()
-    assert body["page_index"] == 1
-    assert set(body) == {"job_id", "page_index"}
+    assert set(response.json()) == {"job_id"}
 
-    events = read_events(client, body["job_id"])
+    events = read_events(client, response.json()["job_id"])
     assert events[-1]["stage"] == "done"
     assert events[-1]["overall_percent"] == 100
     overall = [e["overall_percent"] for e in events]
     assert overall == sorted(overall)
-    assert {e["stage"] for e in events} >= {"story", "reading", "image", "textlayer", "tts"}
+    assert {e["stage"] for e in events} >= {"plan", "story", "reading", "image", "textlayer", "tts"}
+    assert {e["pages"] for e in events} == {3}
+    assert "おはなしを考えています（2/3ページ）" in {e["label"] for e in events}
 
-    page = client.get(f"/books/{book['id']}").json()["pages"][0]
-    assert page["status"] == "done"
-    assert (page["image"], page["image_with_text"], page["audio"]) == (
+    pages = client.get(f"/books/{book['id']}").json()["pages"]
+    assert [p["index"] for p in pages] == [1, 2, 3]
+    assert {p["status"] for p in pages} == {"done"}
+    assert (pages[0]["image"], pages[0]["image_with_text"], pages[0]["audio"]) == (
         "page_001.png",
         "page_001_text.png",
         "page_001.wav",
     )
 
 
-def test_pages_get_the_next_index(client: TestClient) -> None:
+def test_generate_twice_is_409(client: TestClient) -> None:
     book = create_book(client)
-    assert make_page(client, book["id"])["page_index"] == 1
-    assert make_page(client, book["id"])["page_index"] == 2
+    release = block_jobs(client)
+    try:
+        job = client.post(f"/books/{book['id']}/generate")
+        assert job.status_code == 202
+        # The job waits in the queue; its pending pages are saved already.
+        pages = client.get(f"/books/{book['id']}").json()["pages"]
+        assert [(p["index"], p["status"]) for p in pages] == [(i, "pending") for i in range(1, 6)]
+        assert client.post(f"/books/{book['id']}/generate").status_code == 409
+    finally:
+        release.set()
+    assert read_events(client, job.json()["job_id"])[-1]["stage"] == "done"
+    assert client.post(f"/books/{book['id']}/generate").status_code == 409
+
+
+def test_generate_without_narration_makes_no_audio(client: TestClient) -> None:
+    book = create_book(client, narration=False, page_count=3)
+    make_pages(client, book["id"])
     pages = client.get(f"/books/{book['id']}").json()["pages"]
-    assert [p["index"] for p in pages] == [1, 2]
+    assert [(p["narration"], p["audio"], p["status"]) for p in pages] == [(False, None, "done")] * 3
 
 
-def test_queued_pages_do_not_share_an_index(client: TestClient) -> None:
+def test_adding_one_page_is_gone(client: TestClient) -> None:
     book = create_book(client)
-    first = client.post(f"/books/{book['id']}/pages").json()
-    second = client.post(f"/books/{book['id']}/pages").json()
-    assert (first["page_index"], second["page_index"]) == (1, 2)
-    for job in (first, second):
-        assert read_events(client, job["job_id"])[-1]["stage"] == "done"
-
-
-def test_add_page_without_narration_makes_no_audio(client: TestClient) -> None:
-    book = create_book(client)
-    make_page(client, book["id"], narration=False)
-    page = client.get(f"/books/{book['id']}").json()["pages"][0]
-    assert page["narration"] is False
-    assert page["audio"] is None
-
-
-def test_add_page_uses_the_books_narration_by_default(client: TestClient) -> None:
-    book = create_book(client, narration=False)
-    make_page(client, book["id"])
-    page = client.get(f"/books/{book['id']}").json()["pages"][0]
-    assert page["audio"] is None
+    assert client.post(f"/books/{book['id']}/pages").status_code in (404, 405)
 
 
 def test_unknown_job_is_404(client: TestClient) -> None:
@@ -165,7 +178,7 @@ def test_unknown_job_is_404(client: TestClient) -> None:
 
 def test_events_of_a_finished_job_are_sent_again(client: TestClient) -> None:
     book = create_book(client)
-    job_id = make_page(client, book["id"])["job_id"]
+    job_id = make_pages(client, book["id"])["job_id"]
     events = read_events(client, job_id)
     assert events[-1] == {**events[-1], "stage": "done", "overall_percent": 100}
 
@@ -177,7 +190,7 @@ def test_edit_page_makes_the_reading_again_but_not_the_files(
     client: TestClient, data_dir: Path
 ) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     folder = data_dir / "books" / book["id"]
     files = {name: (folder / name).stat().st_mtime_ns for name in ("page_001.png", "page_001.wav")}
 
@@ -196,7 +209,7 @@ def test_edit_page_makes_the_reading_again_but_not_the_files(
 
 def test_edit_page_uses_the_books_dictionary_over_the_apps(client: TestClient) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     app_entry = {"surface": "子狐", "kana": "こきつね", "note": ""}
     book_entry = {"surface": "子狐", "kana": "こぎつね", "note": "お話に出てくる動物"}
     assert client.put("/dictionary", json=[app_entry]).status_code == 200
@@ -225,7 +238,7 @@ def block_jobs(client: TestClient) -> threading.Event:
 def test_edit_page_with_a_queued_job_is_409(client: TestClient) -> None:
     book = create_book(client)
     release = block_jobs(client)
-    job = client.post(f"/books/{book['id']}/pages").json()
+    job = client.post(f"/books/{book['id']}/generate").json()
     try:
         response = client.patch(f"/books/{book['id']}/pages/1", json={"text": "犬が いました。"})
         assert response.status_code == 409
@@ -238,7 +251,7 @@ def test_edit_page_with_a_queued_job_is_409(client: TestClient) -> None:
 def test_edit_page_after_its_job_is_saved(client: TestClient) -> None:
     book = create_book(client)
     release = block_jobs(client)
-    job = client.post(f"/books/{book['id']}/pages").json()
+    job = client.post(f"/books/{book['id']}/generate").json()
     release.set()
     assert read_events(client, job["job_id"])[-1]["stage"] == "done"
 
@@ -252,7 +265,7 @@ def test_edit_page_while_it_is_made_again_is_409(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     started = threading.Event()
     release = threading.Event()
 
@@ -274,7 +287,7 @@ def test_edit_page_while_it_is_made_again_is_409(
 
 def test_delete_book(client: TestClient, data_dir: Path) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     other = create_book(client, request_text="雨の日の話")
 
     response = client.delete(f"/books/{book['id']}")
@@ -295,7 +308,7 @@ def test_delete_unknown_book_is_404(client: TestClient, book_id: str) -> None:
 def test_delete_book_with_a_queued_page_is_409(client: TestClient) -> None:
     book = create_book(client)
     release = block_jobs(client)
-    job = client.post(f"/books/{book['id']}/pages").json()
+    job = client.post(f"/books/{book['id']}/generate").json()
     try:
         assert client.delete(f"/books/{book['id']}").status_code == 409
         assert client.get(f"/books/{book['id']}").status_code == 200
@@ -309,7 +322,7 @@ def test_delete_book_while_a_page_is_made_again_is_409(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     started = threading.Event()
     release = threading.Event()
 
@@ -338,7 +351,7 @@ def test_edit_unknown_page_is_404(client: TestClient) -> None:
 @pytest.mark.parametrize("target", ["image", "text", "audio", "all"])
 def test_regenerate_runs_a_job(client: TestClient, target: str) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     response = client.post(f"/books/{book['id']}/pages/1/regenerate", json={"target": target})
     assert response.status_code == 202
     assert set(response.json()) == {"job_id"}
@@ -349,7 +362,7 @@ def test_regenerate_runs_a_job(client: TestClient, target: str) -> None:
 
 def test_regenerate_audio_adds_audio_to_a_page_without_it(client: TestClient) -> None:
     book = create_book(client, narration=False)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     job = client.post(f"/books/{book['id']}/pages/1/regenerate", json={"target": "audio"}).json()
     read_events(client, job["job_id"])
     page = client.get(f"/books/{book['id']}").json()["pages"][0]
@@ -358,10 +371,10 @@ def test_regenerate_audio_adds_audio_to_a_page_without_it(client: TestClient) ->
 
 def test_regenerate_checks_target_and_page(client: TestClient) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     url = f"/books/{book['id']}/pages"
     assert client.post(f"{url}/1/regenerate", json={"target": "voice"}).status_code == 422
-    assert client.post(f"{url}/2/regenerate", json={"target": "all"}).status_code == 404
+    assert client.post(f"{url}/6/regenerate", json={"target": "all"}).status_code == 404
 
 
 # Files
@@ -377,7 +390,7 @@ def test_regenerate_checks_target_and_page(client: TestClient) -> None:
 )
 def test_files_returns_pictures_and_audio(client: TestClient, name: str, media_type: str) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     response = client.get(f"/books/{book['id']}/files/{name}")
     assert response.status_code == 200
     assert response.headers["content-type"].startswith(media_type)
@@ -406,13 +419,13 @@ def test_files_returns_the_reference_picture(client: TestClient, data_dir: Path)
 )
 def test_files_refuses_other_names(client: TestClient, name: str) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     assert client.get(f"/books/{book['id']}/files/{name}").status_code == 404
 
 
 def test_files_are_not_reused_by_the_browser(client: TestClient) -> None:
     book = create_book(client)
-    make_page(client, book["id"])
+    make_pages(client, book["id"])
     response = client.get(f"/books/{book['id']}/files/page_001.png")
     assert response.headers["cache-control"] == "no-cache"
 

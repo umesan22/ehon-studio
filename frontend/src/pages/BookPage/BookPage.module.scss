@@ -20,6 +20,16 @@
   }
 }
 
+.progress {
+  justify-self: center;
+  inline-size: min(100%, 480px);
+  text-align: center;
+
+  progress {
+    inline-size: 100%;
+  }
+}
+
 .loading {
   color: var(--ink-soft);
 }

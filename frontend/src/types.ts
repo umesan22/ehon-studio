@@ -33,6 +33,7 @@ export type Book = {
   age_range: AgeRange
   art_style: ArtStyle
   narration: boolean
+  page_count: number
   title: string
   character_sheet: string
   synopsis: string
@@ -46,11 +47,7 @@ export type CreateBookRequest = {
   age_range: AgeRange
   art_style: ArtStyle
   narration: boolean
-}
-
-export type AddPageResponse = {
-  job_id: string
-  page_index: number
+  page_count: number
 }
 
 // Mirrors backend/ehon/pipeline/progress.py.
@@ -72,6 +69,9 @@ export type ProgressEvent = {
   stage_percent: number
   overall_percent: number
   message: string
+  // Optional, so the events of other jobs can leave them out.
+  page?: number | null
+  pages?: number | null
 }
 
 export type RegenerateTarget = 'image' | 'text' | 'audio' | 'all'

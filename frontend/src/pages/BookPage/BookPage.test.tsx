@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { useEffect } from 'react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '../../api/client'
 import type { Book, Page, ProgressEvent } from '../../types'
@@ -19,8 +18,15 @@ class FakeEventSource {
 
   close(): void {}
 
-  emit(stage: ProgressEvent['stage']): void {
-    const event: ProgressEvent = { stage, label: stage, stage_percent: 100, overall_percent: 100, message: '' }
+  emit(stage: ProgressEvent['stage'], extra: Partial<ProgressEvent> = {}): void {
+    const event: ProgressEvent = {
+      stage,
+      label: stage,
+      stage_percent: 100,
+      overall_percent: 100,
+      message: '',
+      ...extra,
+    }
     act(() => {
       this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(event) }))
     })
@@ -60,6 +66,7 @@ function book(pages: Page[]): Book {
     age_range: '3-5',
     art_style: 'watercolor',
     narration: true,
+    page_count: pages.length,
     title: '',
     character_sheet: '',
     synopsis: '',
@@ -73,29 +80,13 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status })
 }
 
-// The history state of the shown entry, set by LocationState.
-let historyState: unknown
-
-function LocationState() {
-  const { state } = useLocation()
-  useEffect(() => {
-    historyState = state
-  }, [state])
-  return null
-}
-
 function renderBookPage(state?: unknown): void {
   render(
     <MemoryRouter initialEntries={[{ pathname: '/books/b1', state }]}>
       <Routes>
         <Route
           path="/books/:id"
-          element={
-            <>
-              <BookPage />
-              <LocationState />
-            </>
-          }
+          element={<BookPage />}
         />
       </Routes>
     </MemoryRouter>,
@@ -117,7 +108,6 @@ function button(name: string): HTMLButtonElement {
 let pause: ReturnType<typeof vi.fn<() => void>>
 
 beforeEach(() => {
-  historyState = undefined
   // jsdom does not play media.
   pause = vi.fn<() => void>()
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
@@ -173,58 +163,6 @@ describe('BookPage', () => {
     expect(button('前へ').disabled).toBe(true)
   })
 
-  it('shows the page made on the new book screen first', async () => {
-    const pages = [DONE_PAGE, { ...DONE_PAGE, index: 2 }]
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
-    renderBookPage({ jobId: 'j1', pageIndex: 2 })
-
-    expect(await screen.findByText('2 / 2')).toBeDefined()
-    expect(shownPage()).toBe('2ページ')
-  })
-
-  it('makes the next page, shows it and follows its job', async () => {
-    const second: Page = { ...PENDING_PAGE, index: 2 }
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(json(book([DONE_PAGE])))
-      .mockResolvedValueOnce(json({ job_id: 'j2', page_index: 2 }, 202))
-      .mockResolvedValueOnce(json(book([DONE_PAGE, second])))
-      .mockResolvedValueOnce(json(book([DONE_PAGE, { ...DONE_PAGE, index: 2, text: 'つぎの ページ。' }])))
-    vi.stubGlobal('fetch', fetchMock)
-    renderBookPage()
-    await screen.findByText('1 / 1')
-
-    fireEvent.click(button('次のページを作る'))
-
-    expect(await screen.findByText('2 / 2')).toBeDefined()
-    expect(fetchMock).toHaveBeenNthCalledWith(2, `${API_BASE}/books/b1/pages`, { method: 'POST' })
-    expect(shownPage()).toBe('2ページ')
-    expect(button('次のページを作る').disabled).toBe(true)
-    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
-    expect(FakeEventSource.instances[0].url).toBe(`${API_BASE}/jobs/j2/events`)
-
-    FakeEventSource.instances[0].emit('done')
-
-    expect(await screen.findByText('つぎの ページ。')).toBeDefined()
-    expect(button('次のページを作る').disabled).toBe(false)
-  })
-
-  it('keeps the job of the added page in the history', async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(json(book([DONE_PAGE])))
-      .mockResolvedValueOnce(json({ job_id: 'j2', page_index: 2 }, 202))
-      .mockResolvedValue(json(book([DONE_PAGE, { ...PENDING_PAGE, index: 2 }])))
-    vi.stubGlobal('fetch', fetchMock)
-    renderBookPage({ jobId: 'j1', pageIndex: 1 })
-    await screen.findByText('1 / 1')
-
-    fireEvent.click(button('次のページを作る'))
-
-    await vi.waitFor(() => expect(historyState).toEqual({ jobId: 'j2', pageIndex: 2 }))
-    expect(await screen.findByText('2 / 2')).toBeDefined()
-  })
-
   it('stops the audio of the page left behind', async () => {
     const pages = [DONE_PAGE, { ...DONE_PAGE, index: 2, audio: 'page_002.wav' }]
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
@@ -241,17 +179,25 @@ describe('BookPage', () => {
     expect(pause.mock.contexts).toContain(audio)
   })
 
-  it('keeps following the job of a page while another page is shown', async () => {
-    const pages = [DONE_PAGE, { ...PENDING_PAGE, index: 2 }]
+  it('keeps following the job of the book while another page is shown', async () => {
+    const pages = [{ ...PENDING_PAGE, index: 1 }, { ...PENDING_PAGE, index: 2 }]
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
-    renderBookPage({ jobId: 'j1', pageIndex: 2 })
-    await screen.findByText('2 / 2')
+    renderBookPage({ jobId: 'j1' })
+    await screen.findByText('1 / 2')
     await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
 
-    fireEvent.click(button('前へ'))
+    fireEvent.click(button('次へ'))
 
-    expect(shownPage()).toBe('1ページ')
+    expect(shownPage()).toBe('2ページ')
     expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
+  it('has no button to make the next page', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book([DONE_PAGE]))))
+    renderBookPage()
+    await screen.findByText('1 / 1')
+
+    expect(screen.queryByRole('button', { name: '次のページを作る' })).toBeNull()
   })
 
   it('shows an error when the book cannot be loaded', async () => {
@@ -263,27 +209,61 @@ describe('BookPage', () => {
     )
   })
 
-  it('follows the job of the new book and loads the made page again', async () => {
+  it('shows the progress of the book and every page once it is made', async () => {
+    const pending = [1, 2, 3].map((index) => ({ ...PENDING_PAGE, index }))
+    const done = [1, 2, 3].map((index) => ({ ...DONE_PAGE, index, text: `${index}ページめの おはなし。` }))
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(json(book([PENDING_PAGE])))
-      .mockResolvedValueOnce(json(book([DONE_PAGE])))
+      .mockResolvedValueOnce(json(book(pending)))
+      .mockResolvedValueOnce(json(book(done)))
     vi.stubGlobal('fetch', fetchMock)
-    renderBookPage({ jobId: 'j1', pageIndex: 1 })
+    renderBookPage({ jobId: 'j1' })
 
     await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
     expect(FakeEventSource.instances[0].url).toBe(`${API_BASE}/jobs/j1/events`)
+    FakeEventSource.instances[0].emit('image', {
+      label: '絵を描いています（2/3ページ）',
+      stage_percent: 50,
+      overall_percent: 48,
+      page: 2,
+      pages: 3,
+    })
+    expect(screen.getByText('絵を描いています（2/3ページ） 48%')).toBeDefined()
+    expect(screen.getByRole('progressbar', { name: '絵を描いています（2/3ページ）' })).toBeDefined()
 
     FakeEventSource.instances[0].emit('done')
 
-    expect(await screen.findByText(DONE_PAGE.text)).toBeDefined()
+    expect(await screen.findByText('1ページめの おはなし。')).toBeDefined()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(screen.getByText('1 / 3')).toBeDefined()
     expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(screen.getAllByRole('article', { hidden: true }).map((a) => a.getAttribute('aria-label'))).toEqual([
+      '1ページ',
+      '2ページ',
+      '3ページ',
+    ])
     expect(image().src).toBe(`${API_BASE}/books/b1/files/page_001_text.png?r=1`)
   })
 
-  it('does not follow the job again once the page is made', async () => {
+  it('loads the book again when making it fails', async () => {
+    const failed: Page = { ...PENDING_PAGE, status: 'failed', failed_stage: 'plan' }
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json(book([PENDING_PAGE])))
+      .mockResolvedValueOnce(json(book([failed])))
+    vi.stubGlobal('fetch', fetchMock)
+    renderBookPage({ jobId: 'j1' })
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+
+    FakeEventSource.instances[0].emit('failed', { message: 'plan: no usable plan' })
+
+    expect(await screen.findByText('このページはうまく作れませんでした')).toBeDefined()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not follow the job again once the pages are made', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book([DONE_PAGE]))))
-    renderBookPage({ jobId: 'j1', pageIndex: 1 })
+    renderBookPage({ jobId: 'j1' })
 
     expect(await screen.findByText(DONE_PAGE.text)).toBeDefined()
     expect(FakeEventSource.instances).toHaveLength(0)
@@ -297,11 +277,11 @@ describe('BookPage', () => {
     expect(FakeEventSource.instances).toHaveLength(0)
   })
 
-  it('receives the job of the first page from the new book screen', async () => {
+  it('receives the job of the book from the new book screen', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
       const url = String(input)
       if (init?.method === 'POST' && url.endsWith('/books')) return json(book([]), 201)
-      if (init?.method === 'POST') return json({ job_id: 'j7', page_index: 1 }, 202)
+      if (init?.method === 'POST' && url.endsWith('/generate')) return json({ job_id: 'j7' }, 202)
       return json(book([PENDING_PAGE]))
     })
     vi.stubGlobal('fetch', fetchMock)

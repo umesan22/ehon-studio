@@ -12,7 +12,7 @@ from ehon.models import prompts
 from ehon.models.base import BookPlan, PageDraft, ProgressFn
 from ehon.models.factory import Engines
 from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
-from ehon.pipeline.book import MAX_PAGES, reference_seed
+from ehon.pipeline.book import generate_book, reference_seed
 from ehon.pipeline.page import StageError, generate_page, page_seed, regenerate_page
 from ehon.pipeline.progress import PLAN_SHARE, ProgressEvent, stage_shares
 from ehon.schemas import AgeRange, ArtStyle, Book, Page
@@ -26,9 +26,9 @@ class RecordingStoryEngine(FakeStoryEngine):
         self.plans = 0
         self.books: list[Book] = []
 
-    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
+    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
         self.plans += 1
-        return super().plan_book(request_text, age_range)
+        return super().plan_book(request_text, age_range, page_count)
 
     def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
         self.books.append(book)
@@ -103,7 +103,7 @@ def test_three_pages_plan_once_and_draw_every_page_with_the_reference(tmp_path: 
     first, *pages = image.calls
     assert first.out == reference
     assert first.reference is None
-    assert first.prompt == FakeStoryEngine().plan_book("", "3-5").reference_prompt
+    assert first.prompt == FakeStoryEngine().plan_book("", "3-5", 5).reference_prompt
     assert [call.out.name for call in pages] == ["page_001.png", "page_002.png", "page_003.png"]
     assert [call.reference for call in pages] == [reference] * 3
 
@@ -133,7 +133,7 @@ def test_plan_is_saved_in_book_json(tmp_path: Path) -> None:
 
     saved = store.get(book_id)
     assert saved is not None
-    plan = FakeStoryEngine().plan_book("", "3-5")
+    plan = FakeStoryEngine().plan_book("", "3-5", 5)
     assert (saved.title, saved.character_sheet, saved.synopsis) == (
         plan.title,
         plan.character_sheet,
@@ -145,8 +145,8 @@ def test_plan_is_saved_in_book_json(tmp_path: Path) -> None:
 class KanjiPlanStoryEngine(RecordingStoryEngine):
     """Plans a book with kanji in its title, character name and synopsis."""
 
-    def plan_book(self, request_text: str, age_range: AgeRange) -> BookPlan:
-        plan = super().plan_book(request_text, age_range)
+    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+        plan = super().plan_book(request_text, age_range, page_count)
         return plan.model_copy(
             update={
                 "title": "森の 花",
@@ -190,7 +190,7 @@ def test_later_pages_get_the_synopsis_and_every_earlier_text(tmp_path: Path) -> 
 
     make_pages(store, make_engines(story), 3)
 
-    synopsis = FakeStoryEngine().plan_book("", "3-5").synopsis
+    synopsis = FakeStoryEngine().plan_book("", "3-5", 5).synopsis
     assert [book.synopsis for book in story.books] == [synopsis] * 3
     assert [[(p.index, p.text) for p in book.pages] for book in story.books] == [
         [],
@@ -334,7 +334,8 @@ def test_failed_plan_fails_the_page_and_is_made_again_with_it(tmp_path: Path) ->
     page = regenerate_page(book.id, 1, "all", store=store, engines=engines)
 
     assert page.status == "done"
-    assert story.plans == 3
+    # The plan saved by the first try is kept: the retry and "all" only draw the reference.
+    assert story.plans == 1
     assert image.calls[-1].reference == store.book_dir(book.id) / REFERENCE_IMAGE
 
 
@@ -348,35 +349,365 @@ def client(data_dir: Path) -> TestClient:
     return TestClient(create_app(Settings(data_dir=data_dir, fake_models=True)))
 
 
-def test_thirteenth_page_is_409(client: TestClient, data_dir: Path) -> None:
-    book_id = client.post("/books", json={"request_text": "キツネの えほん"}).json()["id"]
-    store = BookStore(data_dir)
-    for index in range(1, MAX_PAGES):
-        store.save_page(book_id, Page(index=index, status="done"))
-
-    twelfth = client.post(f"/books/{book_id}/pages")
-    assert twelfth.status_code == 202
-    assert twelfth.json()["page_index"] == MAX_PAGES
-
-    thirteenth = client.post(f"/books/{book_id}/pages")
-    assert thirteenth.status_code == 409
-    book = client.get(f"/books/{book_id}").json()
-    assert len(book["pages"]) == MAX_PAGES
-    assert read_events(client, twelfth.json()["job_id"])[-1]["stage"] == "done"
-
-
 def read_events(client: TestClient, job_id: str) -> list[dict[str, object]]:
     with client.stream("GET", f"/jobs/{job_id}/events") as response:
         lines = [line for line in response.iter_lines() if line]
     return [json.loads(line.removeprefix("data: ")) for line in lines]
 
 
-def test_book_has_a_title_after_its_first_page(client: TestClient) -> None:
+def test_book_has_a_title_after_its_pages_are_made(client: TestClient) -> None:
     book = client.post("/books", json={"request_text": "キツネの えほん"}).json()
     assert book["title"] == ""
-    job = client.post(f"/books/{book['id']}/pages").json()
+    job = client.post(f"/books/{book['id']}/generate").json()
     assert read_events(client, job["job_id"])[-1]["stage"] == "done"
 
     saved = client.get(f"/books/{book['id']}").json()
-    assert saved["title"] == FakeStoryEngine().plan_book("", "3-5").title
+    assert saved["title"] == FakeStoryEngine().plan_book("", "3-5", 5).title
     assert saved["reference_image"] == REFERENCE_IMAGE
+
+
+# Making every page of a book together (generate_book)
+
+
+@dataclass
+class CallLog:
+    """The engine calls of every engine, in the order they were made."""
+
+    calls: list[str] = field(default_factory=list)
+
+
+class LoggedStoryEngine(RecordingStoryEngine):
+    def __init__(self, log: CallLog, plan_failures: int = 0) -> None:
+        super().__init__()
+        self.log = log
+        self.plan_failures = plan_failures
+
+    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+        self.log.calls.append("plan")
+        if self.plans < self.plan_failures:
+            self.plans += 1
+            raise RuntimeError("no usable plan")
+        return super().plan_book(request_text, age_range, page_count)
+
+    def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
+        self.log.calls.append(f"story {page_index}")
+        return super().write_page(book, page_index, on_progress)
+
+
+@dataclass
+class LoggedImageEngine(RecordingImageEngine):
+    """Fails every call that writes a file named in ``failing``."""
+
+    log: CallLog = field(default_factory=CallLog)
+    failing: frozenset[str] = frozenset()
+
+    def generate(
+        self,
+        prompt: str,
+        style: ArtStyle,
+        reference: Path | None,
+        out: Path,
+        seed: int,
+        on_step: ProgressFn | None,
+    ) -> Path:
+        self.log.calls.append(f"image {out.name}")
+        if out.name in self.failing:
+            raise RuntimeError("out of memory")
+        return super().generate(prompt, style, reference, out, seed, on_step)
+
+
+class LoggedTTSEngine(FakeTTSEngine):
+    def __init__(self, log: CallLog) -> None:
+        self.log = log
+
+    def synthesize(self, reading: str, out: Path, on_progress: ProgressFn | None) -> Path:
+        self.log.calls.append(f"tts {out.name}")
+        return super().synthesize(reading, out, on_progress)
+
+
+def logged_engines(
+    log: CallLog, failing: frozenset[str] = frozenset(), plan_failures: int = 0
+) -> Engines:
+    return Engines(
+        story=LoggedStoryEngine(log, plan_failures),
+        image=LoggedImageEngine(log=log, failing=failing),
+        tts=LoggedTTSEngine(log),
+    )
+
+
+def new_book(store: BookStore, page_count: int, narration: bool = True) -> str:
+    book = store.create("キツネの えほん", narration=narration)
+    book.page_count = page_count
+    store.save_book(book)
+    return book.id
+
+
+@pytest.mark.parametrize("page_count", [3, 5, 12])
+def test_generate_book_makes_every_page(tmp_path: Path, page_count: int) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, page_count)
+
+    generate_book(book_id, store=store, engines=make_engines())
+
+    saved = store.get(book_id)
+    assert saved is not None
+    assert [p.index for p in saved.pages] == list(range(1, page_count + 1))
+    assert {p.status for p in saved.pages} == {"done"}
+    assert all(p.image_with_text and p.audio for p in saved.pages)
+    assert len(saved.synopsis.splitlines()) == page_count
+    assert saved.reference_image == REFERENCE_IMAGE
+
+
+def test_generate_book_runs_each_model_over_every_page(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    log = CallLog()
+
+    generate_book(book_id, store=store, engines=logged_engines(log))
+
+    assert log.calls == [
+        "plan",
+        "story 1",
+        "story 2",
+        "story 3",
+        "image reference.png",
+        "image page_001.png",
+        "image page_002.png",
+        "image page_003.png",
+        "tts page_001.wav",
+        "tts page_002.wav",
+        "tts page_003.wav",
+    ]
+
+
+def test_generate_book_gives_each_page_the_earlier_texts(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    story = RecordingStoryEngine()
+
+    generate_book(book_id, store=store, engines=make_engines(story))
+
+    assert [[(p.index, p.text) for p in book.pages] for book in story.books] == [
+        [],
+        [(1, "いちページめの おはなし。")],
+        [(1, "いちページめの おはなし。"), (2, "にページめの おはなし。")],
+    ]
+    assert story.books[0].page_count == 3
+
+
+def test_generate_book_without_narration_reads_nothing_aloud(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3, narration=False)
+    log = CallLog()
+
+    generate_book(book_id, store=store, engines=logged_engines(log))
+
+    saved = store.get(book_id)
+    assert saved is not None
+    assert [(p.status, p.audio) for p in saved.pages] == [("done", None)] * 3
+    assert not any(call.startswith("tts") for call in log.calls)
+
+
+def test_a_page_whose_picture_fails_twice_fails_alone(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    log = CallLog()
+    events: list[ProgressEvent] = []
+
+    generate_book(
+        book_id,
+        store=store,
+        engines=logged_engines(log, failing=frozenset({"page_002.png"})),
+        on_event=events.append,
+    )
+
+    saved = store.get(book_id)
+    assert saved is not None
+    assert [(p.status, p.failed_stage) for p in saved.pages] == [
+        ("done", None),
+        ("failed", "image"),
+        ("done", None),
+    ]
+    assert log.calls.count("image page_002.png") == 2
+    assert "tts page_002.wav" not in log.calls
+    assert saved.pages[1].image_with_text is None
+    assert "tts page_003.wav" in log.calls
+    assert events[-1].stage == "done"
+    assert events[-1].message == "2ページ目をうまく作れませんでした"
+    assert "failed" not in {e.stage for e in events}
+
+
+def test_a_failed_plan_fails_every_page(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    log = CallLog()
+    events: list[ProgressEvent] = []
+
+    with pytest.raises(StageError) as raised:
+        generate_book(
+            book_id,
+            store=store,
+            engines=logged_engines(log, plan_failures=2),
+            on_event=events.append,
+        )
+
+    assert raised.value.stage == "plan"
+    assert log.calls == ["plan", "plan"]
+    saved = store.get(book_id)
+    assert saved is not None
+    assert [(p.status, p.failed_stage) for p in saved.pages] == [("failed", "plan")] * 3
+    assert events[-1].stage == "failed"
+    assert events[-1].message.startswith("plan: ")
+
+
+def test_a_plan_that_fails_once_is_tried_again(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+
+    generate_book(book_id, store=store, engines=logged_engines(CallLog(), plan_failures=1))
+
+    saved = store.get(book_id)
+    assert saved is not None
+    assert {p.status for p in saved.pages} == {"done"}
+
+
+def test_a_failed_reference_fails_every_picture(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    log = CallLog()
+    events: list[ProgressEvent] = []
+
+    with pytest.raises(StageError) as raised:
+        generate_book(
+            book_id,
+            store=store,
+            engines=logged_engines(log, failing=frozenset({REFERENCE_IMAGE})),
+            on_event=events.append,
+        )
+
+    assert raised.value.stage == "image"
+    assert log.calls.count("image reference.png") == 2
+    assert not any(call.startswith(("image page", "tts")) for call in log.calls)
+    saved = store.get(book_id)
+    assert saved is not None
+    assert [(p.status, p.failed_stage) for p in saved.pages] == [("failed", "image")] * 3
+    assert all(p.text for p in saved.pages)
+    assert events[-1].stage == "failed"
+
+
+def test_a_page_of_the_book_can_be_made_again(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    image = LoggedImageEngine(failing=frozenset({"page_002.png"}))
+    engines = Engines(story=RecordingStoryEngine(), image=image, tts=FakeTTSEngine())
+    generate_book(book_id, store=store, engines=engines)
+
+    image.failing = frozenset()
+    page = regenerate_page(book_id, 2, "image", store=store, engines=engines)
+
+    assert (page.status, page.failed_stage) == ("done", None)
+    assert page.image_with_text == "page_002_text.png"
+
+
+def test_generate_book_saves_pending_pages_first(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    seen: list[list[str]] = []
+
+    class PeekingStoryEngine(RecordingStoryEngine):
+        def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+            saved = store.get(book_id)
+            assert saved is not None
+            seen.append([p.status for p in saved.pages])
+            return super().plan_book(request_text, age_range, page_count)
+
+    generate_book(book_id, store=store, engines=make_engines(PeekingStoryEngine()))
+
+    assert seen == [["pending"] * 3]
+
+
+def test_generate_book_refuses_a_book_with_pages(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    store.save_page(book_id, Page(index=1, status="done"))
+
+    with pytest.raises(ValueError, match="already has pages"):
+        generate_book(book_id, store=store, engines=make_engines())
+
+
+def test_book_progress_shows_the_stage_and_the_page(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    events: list[ProgressEvent] = []
+
+    generate_book(book_id, store=store, engines=make_engines(), on_event=events.append)
+
+    overall = [e.overall_percent for e in events]
+    assert overall == sorted(overall)
+    assert events[-1].stage == "done"
+    assert events[-1].overall_percent == 100
+    assert {e.pages for e in events} == {3}
+    labels = [e.label for e in events]
+    assert "主人公を考えています" in labels
+    assert "おはなしを考えています（1/3ページ）" in labels
+    assert "主人公の絵を描いています" in labels
+    assert "絵を描いています（3/3ページ）" in labels
+    assert "読み上げを録音しています（2/3ページ）" in labels
+    story = [e for e in events if e.stage == "story"]
+    assert [e.page for e in story if e.stage_percent == 100] == [1, 2, 3]
+    assert [e.label for e in events if e.stage == "loading"] == [
+        "おはなしのモデルを準備しています",
+        "絵のモデルを準備しています",
+        "声のモデルを準備しています",
+    ]
+    # Plan takes PLAN_SHARE; story then grows by a third of its share per page.
+    shares = stage_shares(["plan", "story", "reading", "image", "textlayer", "tts"])
+    first_story = next(e for e in story if e.page == 1 and e.stage_percent == 100)
+    assert first_story.overall_percent == int(PLAN_SHARE + shares["story"] / 3)
+
+
+def test_a_page_of_a_book_without_a_reference_keeps_its_plan(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    with pytest.raises(StageError):
+        generate_book(
+            book_id,
+            store=store,
+            engines=logged_engines(CallLog(), failing=frozenset({REFERENCE_IMAGE})),
+        )
+    before = store.get(book_id)
+    assert before is not None
+    assert before.reference_image is None
+    log = CallLog()
+    image = LoggedImageEngine(log=log)
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id,
+        1,
+        "image",
+        store=store,
+        engines=logged_engines_with(log, image),
+        on_event=events.append,
+    )
+
+    assert log.calls == ["image reference.png", "image page_001.png"]
+    assert image.calls[0].prompt == prompts.reference_prompt(before.character_sheet)
+    assert page.status == "done"
+    saved = store.get(book_id)
+    assert saved is not None
+    assert saved.reference_image == REFERENCE_IMAGE
+    assert (saved.title, saved.character_sheet, saved.synopsis) == (
+        before.title,
+        before.character_sheet,
+        before.synopsis,
+    )
+    assert saved.pages[0].text == before.pages[0].text
+    assert image.calls[1].reference == store.book_dir(book_id) / REFERENCE_IMAGE
+    plan = [e for e in events if e.stage == "plan"]
+    assert plan[-1].stage_percent == 100
+    assert events[-1].stage == "done"
+
+
+def logged_engines_with(log: CallLog, image: LoggedImageEngine) -> Engines:
+    return Engines(story=LoggedStoryEngine(log), image=image, tts=LoggedTTSEngine(log))
