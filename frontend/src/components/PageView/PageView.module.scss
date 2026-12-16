@@ -19,8 +19,13 @@
 
   img {
     display: block;
-    inline-size: 100%;
+    // Not inline-size: 100%: the box keeps the shape of a portrait picture held to 80vh.
+    justify-self: center;
+    inline-size: auto;
+    max-inline-size: 100%;
     block-size: auto;
+    max-block-size: 80vh;
+    object-fit: contain;
     border-radius: 10px;
     background: var(--paper);
   }

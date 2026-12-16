@@ -55,6 +55,8 @@ describe('BookForm', () => {
     expect(select('絵のタッチ').value).toBe('watercolor')
     expect(radio('要').checked).toBe(true)
     expect(radio('不要').checked).toBe(false)
+    expect(radio('横長（4:3）').checked).toBe(true)
+    expect(radio('縦長（3:4）').checked).toBe(false)
     expect(pageCount().value).toBe('5')
     expect([pageCount().type, pageCount().min, pageCount().max, pageCount().step]).toEqual([
       'number',
@@ -159,6 +161,7 @@ describe('BookForm', () => {
       art_style: 'watercolor',
       narration: true,
       page_count: 5,
+      aspect: 'landscape',
     })
   })
 
@@ -170,6 +173,7 @@ describe('BookForm', () => {
     fireEvent.change(select('対象年齢'), { target: { value: '12+' } })
     fireEvent.change(select('絵のタッチ'), { target: { value: 'paper_cutout' } })
     fireEvent.click(radio('不要'))
+    fireEvent.click(radio('縦長（3:4）'))
     fireEvent.change(pageCount(), { target: { value: '8' } })
     fireEvent.click(submitButton())
 
@@ -180,6 +184,7 @@ describe('BookForm', () => {
       art_style: 'paper_cutout',
       narration: false,
       page_count: 8,
+      aspect: 'portrait',
     })
   })
 })
@@ -231,6 +236,7 @@ describe('NewBookPage', () => {
       art_style: 'watercolor',
       narration: true,
       page_count: 5,
+      aspect: 'landscape',
     })
     const [generateUrl, generateInit] = fetchMock.mock.calls[1]
     expect(generateUrl).toBe(`${API_BASE}/books/b1/generate`)
