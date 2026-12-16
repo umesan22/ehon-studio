@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { useLocation, useParams } from 'react-router'
-import { bookPdfUrl, getBook } from '../../api/books'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import { ApiError, bookPdfUrl, deleteBook, getBook } from '../../api/books'
+import DeleteBookDialog from '../../components/DeleteBookDialog/DeleteBookDialog'
 import PageNavigator from '../../components/PageNavigator/PageNavigator'
 import PageView from '../../components/PageView/PageView'
 import ProgressPanel from '../../components/ProgressPanel/ProgressPanel'
@@ -23,11 +24,13 @@ function isMaking(status: PageStatus): boolean {
 function BookPage() {
   const { id = '' } = useParams()
   const location = useLocation()
+  const navigate = useNavigate()
   const started = isBookPageState(location.state) ? location.state : null
   const [current, setCurrent] = useState(1)
   const [book, setBook] = useState<Book | null>(null)
   const [failed, setFailed] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const sectionRef = useRef<HTMLElement>(null)
   const pdfNoteId = useId()
   // The pages being saved or made again. Their files change, so no PDF is made meanwhile.
@@ -84,10 +87,23 @@ function BookPage() {
   // The server makes a PDF only of a book whose pages are all done and not being made again.
   const finished = book.pages.length > 0 && book.pages.every((page) => page.status === 'done')
   const canDownload = finished && busyPages.size === 0
+  // The server refuses to delete a book while a job is making its pages.
+  const canDelete = !book.pages.some((page) => isMaking(page.status)) && busyPages.size === 0
+  const title = book.title || book.request_text
+
+  async function handleDelete(bookId: string): Promise<void> {
+    try {
+      await deleteBook(bookId)
+    } catch (error) {
+      // Already gone: the same as deleting it now.
+      if (!(error instanceof ApiError && error.status === 404)) throw error
+    }
+    await navigate('/books')
+  }
 
   return (
     <section ref={sectionRef} className={styles.book}>
-      <h2 className={styles.title}>{book.title || book.request_text}</h2>
+      <h2 className={styles.title}>{title}</h2>
       {bookJobId && (
         <div className={styles.progress}>
           <ProgressPanel bookId={book.id} jobId={bookJobId} onDone={reload} onFailed={reload} />
@@ -125,7 +141,15 @@ function BookPage() {
             </>
           )}
         </div>
+        <div className={styles.delete}>
+          <button type="button" disabled={!canDelete} onClick={() => setConfirmingDelete(true)}>
+            この絵本を削除
+          </button>
+        </div>
       </div>
+      {confirmingDelete && (
+        <DeleteBookDialog title={title} onDelete={() => handleDelete(book.id)} onClose={() => setConfirmingDelete(false)} />
+      )}
     </section>
   )
 }

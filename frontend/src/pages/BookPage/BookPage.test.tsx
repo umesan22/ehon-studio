@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '../../api/client'
 import type { Book, Page, ProgressEvent } from '../../types'
 import BookPage from './BookPage'
@@ -89,6 +89,7 @@ function renderBookPage(state?: unknown): void {
           path="/books/:id"
           element={<BookPage />}
         />
+        <Route path="/books" element={<p>books screen</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -107,6 +108,13 @@ function button(name: string): HTMLButtonElement {
 }
 
 let pause: ReturnType<typeof vi.fn<() => void>>
+
+beforeAll(() => {
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.open = true
+  }
+})
 
 beforeEach(() => {
   // jsdom does not play media.
@@ -366,5 +374,170 @@ describe('BookPage', () => {
 
     await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
     expect(FakeEventSource.instances[0].url).toBe(`${API_BASE}/jobs/j7/events`)
+  })
+
+  describe('deleting the book', () => {
+    function deleteServer(deleteResponses: Array<() => Response>, pages: Page[] = [DONE_PAGE]) {
+      const fetchMock = vi.fn<typeof fetch>((_input, init) => {
+        if (init?.method === 'DELETE') {
+          const next = deleteResponses.shift()
+          return next ? Promise.resolve(next()) : Promise.reject(new TypeError('Failed to fetch'))
+        }
+        return Promise.resolve(json(book(pages)))
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      return fetchMock
+    }
+
+    function deleteCalls(fetchMock: ReturnType<typeof deleteServer>): string[] {
+      return fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([input]) => String(input))
+    }
+
+    async function openDialog(): Promise<HTMLElement> {
+      fireEvent.click(await screen.findByRole('button', { name: 'この絵本を削除' }))
+      return screen.getByRole('dialog', { name: '絵本を削除しますか？' })
+    }
+
+    function pressEscape(dialog: HTMLElement): void {
+      // jsdom does not turn Esc into a cancel event, so fire the one the browser would.
+      fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    }
+
+    it.each(['pending', 'running'] as const)('cannot delete the book while a page is %s', async (status) => {
+      deleteServer([], [DONE_PAGE, { ...PENDING_PAGE, index: 2, status }])
+      renderBookPage()
+      await screen.findByText('1 / 2')
+
+      expect(button('この絵本を削除').disabled).toBe(true)
+    })
+
+    it('can delete a book with a failed page', async () => {
+      deleteServer([], [DONE_PAGE, { ...PENDING_PAGE, index: 2, status: 'failed' }])
+      renderBookPage()
+      await screen.findByText('1 / 2')
+
+      expect(button('この絵本を削除').disabled).toBe(false)
+    })
+
+    it('cannot delete the book while a page is made again', async () => {
+      const fetchMock = vi.fn<typeof fetch>((_input, init) =>
+        Promise.resolve(init?.method === 'POST' ? json({ job_id: 'j1' }, 202) : json(book([DONE_PAGE]))),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      renderBookPage()
+      expect((await screen.findByRole('button', { name: 'この絵本を削除' }) as HTMLButtonElement).disabled).toBe(false)
+
+      fireEvent.click(button('絵を作り直す'))
+      await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+      expect(button('この絵本を削除').disabled).toBe(true)
+
+      FakeEventSource.instances[0].emit('done')
+      await vi.waitFor(() => expect(button('この絵本を削除').disabled).toBe(false))
+    })
+
+    it('asks with the title of the book, with the focus on やめる', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>().mockResolvedValue(json({ ...book([DONE_PAGE]), title: 'コンと どんぐり' })),
+      )
+      renderBookPage()
+
+      const dialog = await openDialog()
+
+      expect(within(dialog).getByText(/『コンと どんぐり』を削除します。/)).toBeDefined()
+      expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'やめる' }))
+    })
+
+    it('asks with the request of a book without a title', async () => {
+      deleteServer([])
+      renderBookPage()
+
+      const dialog = await openDialog()
+
+      expect(within(dialog).getByText(/『キツネの絵本』を削除します。/)).toBeDefined()
+    })
+
+    it('closes with やめる without deleting', async () => {
+      const fetchMock = deleteServer([])
+      renderBookPage()
+      const dialog = await openDialog()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'やめる' }))
+
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(deleteCalls(fetchMock)).toEqual([])
+    })
+
+    it('closes with Esc without deleting', async () => {
+      const fetchMock = deleteServer([])
+      renderBookPage()
+      const dialog = await openDialog()
+
+      pressEscape(dialog)
+
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(deleteCalls(fetchMock)).toEqual([])
+    })
+
+    it.each([
+      ['deleting it', 204],
+      ['it is already gone', 404],
+    ])('moves to the list of books after %s', async (_name, status) => {
+      const fetchMock = deleteServer([() => new Response(null, { status })])
+      renderBookPage()
+      const dialog = await openDialog()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
+
+      expect(await screen.findByText('books screen')).toBeDefined()
+      expect(deleteCalls(fetchMock)).toEqual([`${API_BASE}/books/b1`])
+    })
+
+    it.each([
+      ['409', () => json({ detail: 'book has a job' }, 409), '作っている途中のページがあるので削除できません'],
+      ['500', () => json({}, 500), '絵本を削除できませんでした。サーバーの状態を確かめてください'],
+    ])('stays and tells why on %s, then can try again', async (_name, failure, message) => {
+      const fetchMock = deleteServer([failure, () => new Response(null, { status: 204 })])
+      renderBookPage()
+      const dialog = await openDialog()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
+
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(message)
+      expect(screen.queryByText('books screen')).toBeNull()
+      const retry = within(dialog).getByRole('button', { name: '削除する' }) as HTMLButtonElement
+      expect(retry.disabled).toBe(false)
+
+      fireEvent.click(retry)
+
+      expect(await screen.findByText('books screen')).toBeDefined()
+      expect(deleteCalls(fetchMock)).toHaveLength(2)
+    })
+
+    it('cannot be closed nor pressed while deleting', async () => {
+      let finish: (response: Response) => void = () => undefined
+      vi.stubGlobal(
+        'fetch',
+        vi.fn<typeof fetch>((_input, init) =>
+          init?.method === 'DELETE'
+            ? new Promise<Response>((resolve) => {
+                finish = resolve
+              })
+            : Promise.resolve(json(book([DONE_PAGE]))),
+        ),
+      )
+      renderBookPage()
+      const dialog = await openDialog()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
+
+      expect((within(dialog).getByRole('button', { name: '削除する' }) as HTMLButtonElement).disabled).toBe(true)
+      expect((within(dialog).getByRole('button', { name: 'やめる' }) as HTMLButtonElement).disabled).toBe(true)
+      pressEscape(dialog)
+      expect(screen.getByRole('dialog')).toBe(dialog)
+
+      await act(async () => finish(new Response(null, { status: 204 })))
+      expect(await screen.findByText('books screen')).toBeDefined()
+    })
   })
 })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { bookFileUrl, listBooks } from '../../api/books'
+import { ApiError, bookFileUrl, deleteBook, listBooks } from '../../api/books'
+import DeleteBookDialog from '../../components/DeleteBookDialog/DeleteBookDialog'
 import type { BookSummary, BookSummaryStatus } from '../../types'
 import styles from './BooksPage.module.scss'
 
@@ -17,6 +18,10 @@ function formatDate(value: string): string | null {
   return Number.isNaN(date.getTime()) ? null : DATE_FORMAT.format(date)
 }
 
+function bookTitle(book: BookSummary): string {
+  return book.title || book.request_text
+}
+
 function BookCard({ book }: { book: BookSummary }) {
   const status = STATUS_TEXT[book.status]
   const createdOn = formatDate(book.created_at)
@@ -27,7 +32,7 @@ function BookCard({ book }: { book: BookSummary }) {
       ) : (
         <div className={styles.cover} data-empty="true" />
       )}
-      <span className={styles.title}>{book.title || book.request_text}</span>
+      <span className={styles.title}>{bookTitle(book)}</span>
       <span className={styles.meta}>
         <span>{book.page_count}ページ</span>
         {createdOn && <time dateTime={book.created_at}>{createdOn}</time>}
@@ -44,6 +49,7 @@ function BookCard({ book }: { book: BookSummary }) {
 function BooksPage() {
   const [books, setBooks] = useState<BookSummary[] | null>(null)
   const [failed, setFailed] = useState(false)
+  const [target, setTarget] = useState<BookSummary | null>(null)
 
   useEffect(() => {
     let active = true
@@ -58,6 +64,17 @@ function BooksPage() {
       active = false
     }
   }, [])
+
+  async function handleDelete(book: BookSummary): Promise<void> {
+    try {
+      await deleteBook(book.id)
+    } catch (error) {
+      // Already gone: the same as deleting it now.
+      if (!(error instanceof ApiError && error.status === 404)) throw error
+    }
+    setBooks((prev) => prev?.filter((item) => item.id !== book.id) ?? null)
+    setTarget(null)
+  }
 
   return (
     <section className={styles.books}>
@@ -75,11 +92,31 @@ function BooksPage() {
       ) : (
         <ul className={styles.list} aria-label="作った絵本">
           {books.map((book) => (
-            <li key={book.id}>
+            <li key={book.id} className={styles.item}>
               <BookCard book={book} />
+              {/* Beside the card, not in it: a button cannot go inside a link. */}
+              <button
+                type="button"
+                className={styles.delete}
+                aria-label={`『${bookTitle(book)}』を削除`}
+                disabled={book.status === 'making'}
+                onClick={() => setTarget(book)}
+              >
+                {/* A drawn cross: the × of a font sits off the middle of the circle. */}
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+                </svg>
+              </button>
             </li>
           ))}
         </ul>
+      )}
+      {target && (
+        <DeleteBookDialog
+          title={bookTitle(target)}
+          onDelete={() => handleDelete(target)}
+          onClose={() => setTarget(null)}
+        />
       )}
     </section>
   )

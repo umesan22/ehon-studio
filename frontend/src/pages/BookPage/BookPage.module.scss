@@ -20,7 +20,7 @@
   }
 }
 
-// The page navigator in the middle and the PDF download at the right end.
+// Deleting at the left end, the page navigator in the middle and the PDF download at the right end.
 .footer {
   display: grid;
   grid-template-columns: 1fr auto 1fr;
@@ -32,6 +32,12 @@
   grid-column: 2;
 }
 
+.delete {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: start;
+}
+
 .download {
   grid-column: 3;
   justify-self: end;
@@ -40,15 +46,17 @@
   gap: 6px;
 }
 
-// Too narrow for both on one line: the download goes under the navigator.
+// Too narrow for all on one line: the download and deleting go under the navigator.
 @media (width < 640px) {
   .footer {
     grid-template-columns: 1fr;
   }
 
   .footer > nav,
-  .download {
+  .download,
+  .delete {
     grid-column: 1;
+    grid-row: auto;
     justify-self: center;
     justify-items: center;
   }

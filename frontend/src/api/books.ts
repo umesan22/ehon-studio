@@ -1,6 +1,16 @@
 import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
 import { API_BASE } from './client'
 
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
 export async function createBook(request: CreateBookRequest): Promise<Book> {
   const response = await fetch(`${API_BASE}/books`, {
     method: 'POST',
@@ -66,7 +76,7 @@ export async function deleteBook(bookId: string): Promise<void> {
     method: 'DELETE',
   })
   if (!response.ok) {
-    throw new Error(`DELETE /books/${bookId} failed: ${response.status}`)
+    throw new ApiError(`DELETE /books/${bookId} failed: ${response.status}`, response.status)
   }
 }
 

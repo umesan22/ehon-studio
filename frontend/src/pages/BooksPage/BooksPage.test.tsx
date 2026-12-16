@@ -1,6 +1,6 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '../../api/client'
 import type { BookSummary } from '../../types'
 import BooksPage from './BooksPage'
@@ -37,6 +37,13 @@ function renderPage() {
     </MemoryRouter>,
   )
 }
+
+beforeAll(() => {
+  // jsdom has no modal dialogs.
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.open = true
+  }
+})
 
 afterEach(() => {
   cleanup()
@@ -132,5 +139,111 @@ describe('BooksPage', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       '絵本の一覧を読み込めませんでした。サーバーの状態を確かめてください',
     )
+  })
+
+  describe('deleting a book', () => {
+    const BOOKS = [summary(), summary({ id: 'aaaa0002', title: '', request_text: '雨の日の話' })]
+
+    function deleteServer(deleteResponse: () => Response | Promise<Response>, books: BookSummary[] = BOOKS) {
+      const fetchMock = vi.fn<typeof fetch>(async (_input, init) =>
+        init?.method === 'DELETE' ? deleteResponse() : new Response(JSON.stringify(books)),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      return fetchMock
+    }
+
+    function deleteCalls(fetchMock: ReturnType<typeof deleteServer>): string[] {
+      return fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([input]) => String(input))
+    }
+
+    function cardLinks(): string[] {
+      return within(screen.getByRole('list', { name: '作った絵本' }))
+        .getAllByRole('link')
+        .map((card) => card.getAttribute('href') ?? '')
+    }
+
+    async function openDialog(name: string): Promise<HTMLElement> {
+      fireEvent.click(await screen.findByRole('button', { name }))
+      return screen.getByRole('dialog', { name: '絵本を削除しますか？' })
+    }
+
+    it('has a delete button for each book, beside its card', async () => {
+      deleteServer(() => new Response(null, { status: 204 }))
+      renderPage()
+
+      const list = await screen.findByRole('list', { name: '作った絵本' })
+      const [first, second] = within(list).getAllByRole('listitem')
+      expect(within(first).getByRole('button', { name: '『こぎつねの ぼうけん』を削除' })).toBeDefined()
+      expect(within(second).getByRole('button', { name: '『雨の日の話』を削除' })).toBeDefined()
+      for (const card of within(list).getAllByRole('link')) {
+        expect(within(card).queryByRole('button')).toBeNull()
+      }
+    })
+
+    it('cannot delete a book that is being made', async () => {
+      deleteServer(() => new Response(null, { status: 204 }), [
+        summary({ id: 'aaaa0001', status: 'making' }),
+        summary({ id: 'aaaa0002', title: '雨の日', status: 'failed' }),
+      ])
+      renderPage()
+
+      const making = (await screen.findByRole('button', { name: '『こぎつねの ぼうけん』を削除' })) as HTMLButtonElement
+      expect(making.disabled).toBe(true)
+      expect((screen.getByRole('button', { name: '『雨の日』を削除' }) as HTMLButtonElement).disabled).toBe(false)
+    })
+
+    it('asks with the title of the book and closes with やめる without deleting', async () => {
+      const fetchMock = deleteServer(() => new Response(null, { status: 204 }))
+      renderPage()
+
+      const dialog = await openDialog('『雨の日の話』を削除')
+
+      expect(within(dialog).getByText(/『雨の日の話』を削除します。/)).toBeDefined()
+      expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'やめる' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'やめる' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(deleteCalls(fetchMock)).toEqual([])
+      expect(cardLinks()).toHaveLength(2)
+    })
+
+    it.each([
+      ['deleting it', 204],
+      ['it is already gone', 404],
+    ])('takes the book out of the list after %s', async (_name, status) => {
+      const fetchMock = deleteServer(() => new Response(null, { status }))
+      renderPage()
+      const dialog = await openDialog('『こぎつねの ぼうけん』を削除')
+
+      fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
+
+      await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(deleteCalls(fetchMock)).toEqual([`${API_BASE}/books/aaaa0001`])
+      expect(cardLinks()).toEqual(['/books/aaaa0002'])
+    })
+
+    it('says there are no books once the last one is deleted', async () => {
+      deleteServer(() => new Response(null, { status: 204 }), [summary()])
+      renderPage()
+      const dialog = await openDialog('『こぎつねの ぼうけん』を削除')
+
+      fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
+
+      expect(await screen.findByText(/まだ絵本がありません/)).toBeDefined()
+    })
+
+    it.each([
+      ['409', 409, '作っている途中のページがあるので削除できません'],
+      ['500', 500, '絵本を削除できませんでした。サーバーの状態を確かめてください'],
+    ])('keeps the book and tells why on %s', async (_name, status, message) => {
+      deleteServer(() => new Response('{}', { status }))
+      renderPage()
+      const dialog = await openDialog('『こぎつねの ぼうけん』を削除')
+
+      fireEvent.click(within(dialog).getByRole('button', { name: '削除する' }))
+
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(message)
+      expect((within(dialog).getByRole('button', { name: '削除する' }) as HTMLButtonElement).disabled).toBe(false)
+      expect(cardLinks()).toHaveLength(2)
+    })
   })
 })
