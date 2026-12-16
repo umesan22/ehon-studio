@@ -42,6 +42,20 @@ export type Book = {
   pages: Page[]
 }
 
+export type BookSummaryStatus = 'making' | 'done' | 'failed'
+
+export type BookSummary = {
+  id: string
+  title: string
+  request_text: string
+  age_range: AgeRange
+  art_style: ArtStyle
+  page_count: number
+  cover: string | null
+  status: BookSummaryStatus
+  created_at: string
+}
+
 export type CreateBookRequest = {
   request_text: string
   age_range: AgeRange

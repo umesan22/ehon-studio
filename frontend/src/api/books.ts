@@ -1,4 +1,4 @@
-import type { Book, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
+import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
 import { API_BASE } from './client'
 
 export async function createBook(request: CreateBookRequest): Promise<Book> {
@@ -11,6 +11,14 @@ export async function createBook(request: CreateBookRequest): Promise<Book> {
     throw new Error(`POST /books failed: ${response.status}`)
   }
   return (await response.json()) as Book
+}
+
+export async function listBooks(): Promise<BookSummary[]> {
+  const response = await fetch(`${API_BASE}/books`)
+  if (!response.ok) {
+    throw new Error(`GET /books failed: ${response.status}`)
+  }
+  return (await response.json()) as BookSummary[]
 }
 
 export async function getBook(bookId: string): Promise<Book> {

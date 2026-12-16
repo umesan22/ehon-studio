@@ -3,6 +3,7 @@ import { NavLink, Route, Routes } from 'react-router'
 import { getHealth } from './api/client'
 import styles from './App.module.scss'
 import BookPage from './pages/BookPage/BookPage'
+import BooksPage from './pages/BooksPage/BooksPage'
 import DictionaryPage from './pages/DictionaryPage/DictionaryPage'
 import NewBookPage from './pages/NewBookPage/NewBookPage'
 import SetupPage from './pages/SetupPage/SetupPage'
@@ -39,6 +40,9 @@ function Studio() {
           <NavLink to="/" end>
             新しい絵本
           </NavLink>
+          <NavLink to="/books" end>
+            作った絵本
+          </NavLink>
           <NavLink to="/dictionary">読み方辞書</NavLink>
         </nav>
         {status && (
@@ -49,6 +53,7 @@ function Studio() {
       </header>
       <Routes>
         <Route path="/" element={<NewBookPage />} />
+        <Route path="/books" element={<BooksPage />} />
         <Route path="/books/:id" element={<BookPage />} />
         <Route path="/dictionary" element={<DictionaryPage />} />
       </Routes>
