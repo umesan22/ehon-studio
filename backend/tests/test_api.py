@@ -1,6 +1,7 @@
 import json
 import threading
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,8 @@ from ehon.api.routes_system import (
 )
 from ehon.config import Settings
 from ehon.pipeline.progress import EventFn, ProgressEvent
+from ehon.schemas import Page, PageStatus
+from ehon.storage.books import BookStore
 
 TIMEOUT = 5.0
 
@@ -101,13 +104,123 @@ def test_create_book_with_unknown_style_is_422(client: TestClient) -> None:
     assert response.status_code == 422
 
 
-def test_list_and_get_books(client: TestClient) -> None:
+def test_get_book(client: TestClient) -> None:
     first = create_book(client)
-    second = create_book(client, request_text="雨の日の話")
+    create_book(client, request_text="雨の日の話")
+    assert client.get(f"/books/{first['id']}").json() == first
+
+
+SUMMARY_KEYS = {
+    "id",
+    "title",
+    "request_text",
+    "age_range",
+    "art_style",
+    "page_count",
+    "cover",
+    "status",
+    "created_at",
+}
+
+
+def save_pages(data_dir: Path, book_id: str, *pages: Page) -> None:
+    store = BookStore(data_dir)
+    for page in pages:
+        store.save_page(book_id, page)
+
+
+def summary_of(client: TestClient, book_id: str) -> dict[str, Any]:
+    return next(b for b in client.get("/books").json() if b["id"] == book_id)
+
+
+def test_list_books_returns_summaries_newest_first(client: TestClient, data_dir: Path) -> None:
+    store = BookStore(data_dir)
+    old = create_book(client, page_count=3)
+    make_pages(client, old["id"])
+    new = create_book(client, request_text="雨の日の話", age_range="6-8", art_style="crayon")
+    # Set the times, so the order does not depend on how fast the books were made.
+    for book_id, created_at in [
+        (old["id"], datetime(2026, 1, 1, tzinfo=UTC)),
+        (new["id"], datetime(2026, 2, 1, tzinfo=UTC)),
+    ]:
+        book = store.get(book_id)
+        assert book is not None
+        store.save_book(book.model_copy(update={"created_at": created_at}))
+    made = store.get(old["id"])
+    assert made is not None
 
     listed = client.get("/books").json()
-    assert {b["id"] for b in listed} == {first["id"], second["id"]}
-    assert client.get(f"/books/{first['id']}").json() == first
+    assert [b["id"] for b in listed] == [new["id"], old["id"]]
+    assert all(set(b) == SUMMARY_KEYS for b in listed)
+    assert listed[0] == {
+        "id": new["id"],
+        "title": "",
+        "request_text": "雨の日の話",
+        "age_range": "6-8",
+        "art_style": "crayon",
+        "page_count": 0,
+        "cover": None,
+        "status": "making",
+        "created_at": "2026-02-01T00:00:00Z",
+    }
+    assert listed[1]["title"] == made.title
+    assert listed[1]["page_count"] == 3
+    assert listed[1]["cover"] == "page_001_text.png"
+    assert listed[1]["status"] == "done"
+
+
+@pytest.mark.parametrize(
+    ("image_with_text", "image", "cover"),
+    [
+        ("page_001_text.png", "page_001.png", "page_001_text.png"),
+        (None, "page_001.png", "page_001.png"),
+        (None, None, None),
+    ],
+)
+def test_list_books_cover_is_the_first_page(
+    client: TestClient,
+    data_dir: Path,
+    image_with_text: str | None,
+    image: str | None,
+    cover: str | None,
+) -> None:
+    book = create_book(client)
+    save_pages(
+        data_dir,
+        book["id"],
+        Page(index=2, image="page_002.png", image_with_text="page_002_text.png", status="done"),
+        Page(index=1, image=image, image_with_text=image_with_text, status="done"),
+    )
+    assert summary_of(client, book["id"])["cover"] == cover
+
+
+@pytest.mark.parametrize(
+    ("statuses", "status"),
+    [
+        (["done", "running", "failed"], "making"),
+        (["done", "pending"], "making"),
+        (["done", "failed"], "failed"),
+        (["done", "done"], "done"),
+        ([], "making"),
+    ],
+)
+def test_list_books_status(
+    client: TestClient, data_dir: Path, statuses: list[PageStatus], status: str
+) -> None:
+    book = create_book(client)
+    pages = [Page(index=i, status=s) for i, s in enumerate(statuses, start=1)]
+    save_pages(data_dir, book["id"], *pages)
+    summary = summary_of(client, book["id"])
+    assert summary["status"] == status
+    assert summary["page_count"] == len(statuses)
+
+
+def test_list_books_skips_unreadable_book(client: TestClient, data_dir: Path) -> None:
+    good = create_book(client)
+    broken = create_book(client, request_text="雨の日の話")
+    (data_dir / "books" / broken["id"] / "page_001.json").write_text("{", encoding="utf-8")
+
+    assert [b["id"] for b in client.get("/books").json()] == [good["id"]]
 
 
 @pytest.mark.parametrize("book_id", ["0000abcd", "not-an-id"])

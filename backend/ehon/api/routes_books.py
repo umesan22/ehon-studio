@@ -14,7 +14,7 @@ from ehon.pipeline.book import MAX_PAGES, MIN_PAGES, generate_book
 from ehon.pipeline.page import RegenerateTarget, regenerate_page
 from ehon.pipeline.progress import EventFn
 from ehon.reading.pipeline import generate_reading
-from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Book, Page
+from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Book, BookSummary, Page
 
 router = APIRouter()
 
@@ -70,8 +70,8 @@ def create_book(body: CreateBookRequest, state: State) -> Book:
 
 
 @router.get("/books")
-def list_books(state: State) -> list[Book]:
-    return state.store.list()
+def list_books(state: State) -> list[BookSummary]:
+    return [BookSummary.from_book(book) for book in state.store.list()]
 
 
 @router.get("/books/{book_id}")
