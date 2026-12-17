@@ -527,6 +527,127 @@ def test_delete_book_while_a_page_is_made_again_is_409(
     assert client.delete(url).status_code == 204
 
 
+def book_files(data_dir: Path, book_id: str) -> dict[str, bytes]:
+    folder = data_dir / "books" / book_id
+    return {path.name: path.read_bytes() for path in sorted(folder.iterdir()) if path.is_file()}
+
+
+def test_edit_book_changes_only_the_title(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    before = book_files(data_dir, book["id"])
+    saved_before = json.loads(before.pop("book.json"))
+
+    response = client.patch(f"/books/{book['id']}", json={"title": "あめの ひの きつね"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "あめの ひの きつね"
+    assert [p["index"] for p in body["pages"]] == [1, 2, 3]
+    after = book_files(data_dir, book["id"])
+    saved_after = json.loads(after.pop("book.json"))
+    assert saved_after == {**saved_before, "title": "あめの ひの きつね"}
+    assert after == before
+    assert client.get(f"/books/{book['id']}").json() == body
+
+
+def test_edit_book_strips_the_title(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client)
+    response = client.patch(f"/books/{book['id']}", json={"title": "　 きつねの さんぽ \n"})
+    assert response.status_code == 200
+    assert response.json()["title"] == "きつねの さんぽ"
+    saved = json.loads((data_dir / "books" / book["id"] / "book.json").read_text(encoding="utf-8"))
+    assert saved["title"] == "きつねの さんぽ"
+
+
+@pytest.mark.parametrize("title", ["あ", "あ" * 40, " " + "あ" * 40 + " "])
+def test_edit_book_keeps_a_title_of_1_to_40_characters(client: TestClient, title: str) -> None:
+    book = create_book(client)
+    response = client.patch(f"/books/{book['id']}", json={"title": title})
+    assert response.status_code == 200
+    assert response.json()["title"] == title.strip()
+
+
+@pytest.mark.parametrize("body", [{"title": ""}, {"title": " 　\n"}, {"title": "あ" * 41}, {}])
+def test_edit_book_with_a_wrong_title_is_422(
+    client: TestClient, data_dir: Path, body: dict[str, str]
+) -> None:
+    book = create_book(client)
+    path = data_dir / "books" / book["id"] / "book.json"
+    before = path.read_bytes()
+    assert client.patch(f"/books/{book['id']}", json=body).status_code == 422
+    assert path.read_bytes() == before
+
+
+def test_edit_unknown_book_is_404(client: TestClient) -> None:
+    response = client.patch("/books/0000abcd", json={"title": "きつね"})
+    assert response.status_code == 404
+    assert response.json()["detail"] == "book not found"
+
+
+def test_edit_book_with_a_queued_page_is_409(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client)
+    release = block_jobs(client)
+    job = client.post(f"/books/{book['id']}/generate").json()
+    try:
+        response = client.patch(f"/books/{book['id']}", json={"title": "あたらしい だいめい"})
+        assert response.status_code == 409
+        assert response.json()["detail"] == "book is being generated"
+    finally:
+        release.set()
+    assert read_events(client, job["job_id"])[-1]["stage"] == "done"
+    assert client.get(f"/books/{book['id']}").json()["title"] != "あたらしい だいめい"
+    response = client.patch(f"/books/{book['id']}", json={"title": "あたらしい だいめい"})
+    assert response.status_code == 200
+
+
+def test_edit_book_while_a_page_is_made_again_is_409(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = create_book(client)
+    make_pages(client, book["id"])
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_regenerate(*args: object, **kwargs: object) -> None:
+        started.set()
+        assert release.wait(TIMEOUT)
+
+    monkeypatch.setattr("ehon.api.routes_books.regenerate_page", slow_regenerate)
+    url = f"/books/{book['id']}"
+    job = client.post(f"{url}/pages/1/regenerate", json={"target": "all"}).json()
+    try:
+        assert started.wait(TIMEOUT)
+        response = client.patch(url, json={"title": "あたらしい だいめい"})
+        assert response.status_code == 409
+        assert response.json()["detail"] == "book is being generated"
+    finally:
+        release.set()
+    assert read_events(client, job["job_id"])[-1]["stage"] == "done"
+    assert client.patch(url, json={"title": "あたらしい だいめい"}).status_code == 200
+
+
+def test_edited_title_is_shown_in_the_list_and_the_pdf_name(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+
+    assert client.patch(f"/books/{book['id']}", json={"title": "あめの ひ"}).status_code == 200
+
+    summaries = client.get("/books").json()
+    assert [(s["id"], s["title"]) for s in summaries] == [(book["id"], "あめの ひ")]
+    disposition = client.get(f"/books/{book['id']}/pdf").headers["content-disposition"]
+    assert disposition.endswith("filename*=UTF-8''%E3%81%82%E3%82%81%E3%81%AE%20%E3%81%B2.pdf")
+
+
+@pytest.mark.parametrize("age_range", ["0-2", "3-5"])
+def test_edit_book_keeps_kanji_for_young_children(client: TestClient, age_range: str) -> None:
+    book = create_book(client, age_range=age_range)
+    response = client.patch(f"/books/{book['id']}", json={"title": "雨の日の子狐"})
+    assert response.status_code == 200
+    assert response.json()["title"] == "雨の日の子狐"
+    assert client.get(f"/books/{book['id']}").json()["title"] == "雨の日の子狐"
+
+
 def test_edit_unknown_page_is_404(client: TestClient) -> None:
     book = create_book(client)
     assert client.patch(f"/books/{book['id']}/pages/1", json={"text": "あ"}).status_code == 404
