@@ -160,16 +160,22 @@ def kana_too_long_warning(chars: int, max_chars: int) -> str:
     return f"かなにすると本文が{chars}文字あり、上限の{max_chars}文字を超えています"
 
 
+def too_long_warning(chars: int, max_chars: int) -> str:
+    """Warning for a page text of 6 years and up that is longer than ``max_chars``."""
+    return f"本文が{chars}文字あり、上限の{max_chars}文字を超えています"
+
+
 def _reading(run: PageRun, on_progress: Progress) -> None:
     """Make the reading and the furigana of the page.
 
     For 0 to 5 years, the text is written in kana with the furigana first and the
     reading is made again from it, so the saved ruby is empty. The warnings of both
     readings are kept, because a reading guessed for the first one is now the text.
-    The length limit is checked on the text the model wrote (story stage); a kana
-    text longer than the limit only gets a warning.
+    A text longer than the length limit only gets a warning. For 0 to 5 years it is
+    counted on the kana text.
     """
     age_range = run.book.age_range
+    max_chars = AGE_RULES[age_range].max_chars
     result = generate_reading(run.page.text)
     warnings = list(result.warnings)
     if age_range in KANA_AGES:
@@ -179,9 +185,13 @@ def _reading(run: PageRun, on_progress: Progress) -> None:
         warnings += result.warnings
         if has_kanji(text):
             warnings.append(KANJI_LEFT_WARNING)
-        chars, max_chars = count_chars(text), AGE_RULES[age_range].max_chars
+        chars = count_chars(text)
         if chars > max_chars:
             warnings.append(kana_too_long_warning(chars, max_chars))
+    else:
+        chars = count_chars(run.page.text)
+        if chars > max_chars:
+            warnings.append(too_long_warning(chars, max_chars))
     run.page.reading = result.reading
     run.page.ruby = result.ruby
     run.page.warnings = list(dict.fromkeys(warnings))
