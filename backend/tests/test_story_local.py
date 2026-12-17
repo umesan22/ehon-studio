@@ -1,4 +1,6 @@
 import json
+import random
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -369,6 +371,98 @@ def test_plan_book_retries_after_an_empty_mark() -> None:
     assert "marks" in llm.calls[1].prompt
 
 
+MARK_HINT = re.compile(
+    r"目印の種類: 1つ目は(?P<k1>[^、]+)、2つ目は(?P<k2>[^、]+)、3つ目は(?P<k3>[^。]+)。"
+    r"いちばん目立つ色は(?P<color>[^。]+)。"
+)
+
+
+def mark_hint(prompt: str) -> tuple[list[str], str]:
+    found = MARK_HINT.search(prompt)
+    assert found is not None
+    return [found["k1"], found["k2"], found["k3"]], found["color"]
+
+
+NAME_HINT = re.compile(r"名前の響き（主人公が動物や生き物、物のとき）: (?P<style>[^。]+)。")
+
+
+def name_hint(prompt: str) -> str:
+    found = NAME_HINT.search(prompt)
+    assert found is not None
+    return found["style"]
+
+
+def make_engine_with_rng(outputs: list[str], seed: int) -> tuple[LocalStoryEngine, ScriptedLLM]:
+    llm = ScriptedLLM(outputs)
+    manager = ModelManager(keep_loaded=False)
+    return LocalStoryEngine(manager=manager, generate_text=llm, rng=random.Random(seed)), llm
+
+
+def test_plan_book_asks_for_the_kinds_and_the_color_of_the_marks() -> None:
+    engine, llm = make_engine_with_rng([json.dumps(PLAN, ensure_ascii=False)], seed=1)
+    engine.plan_book("キツネ", "3-5", 5)
+
+    kinds, color = mark_hint(llm.calls[0].prompt)
+    assert len(set(kinds)) == prompts.PLAN_MARKS
+    assert set(kinds) <= set(prompts.MARK_KINDS)
+    assert color in prompts.MARK_COLORS
+
+    rng = random.Random(1)
+    assert kinds == rng.sample(prompts.MARK_KINDS, prompts.PLAN_MARKS)
+    assert color == rng.choice(prompts.MARK_COLORS)
+    assert name_hint(llm.calls[0].prompt) == rng.choice(prompts.NAME_STYLES)
+
+
+def test_plan_book_picks_the_marks_for_each_book() -> None:
+    output = json.dumps(PLAN, ensure_ascii=False)
+    engine, llm = make_engine_with_rng([output] * 20, seed=2)
+    for _ in range(20):
+        engine.plan_book("キツネ", "3-5", 5)
+    assert len({str(mark_hint(call.prompt)) for call in llm.calls}) > 1
+    assert len({name_hint(call.prompt) for call in llm.calls}) > 1
+
+
+def test_plan_book_retry_keeps_the_kinds_and_the_color_of_the_marks() -> None:
+    wrong = {**PLAN, "marks": ["a big green scarf"]}
+    outputs = [json.dumps(wrong, ensure_ascii=False), json.dumps(PLAN, ensure_ascii=False)]
+    engine, llm = make_engine_with_rng(outputs, seed=3)
+    engine.plan_book("キツネ", "3-5", 5)
+
+    assert len(llm.calls) == 2
+    assert mark_hint(llm.calls[1].prompt) == mark_hint(llm.calls[0].prompt)
+    assert name_hint(llm.calls[1].prompt) == name_hint(llm.calls[0].prompt)
+
+
+def test_mark_kinds_and_colors_name_no_thing() -> None:
+    assert len(prompts.MARK_KINDS) >= prompts.PLAN_MARKS
+    for word in (*prompts.MARK_KINDS, *prompts.MARK_COLORS):
+        assert "帽子" not in word
+        assert "hat" not in word
+        assert "scarf" not in word
+
+
+def test_plan_prompt_says_to_follow_the_kinds_and_the_color() -> None:
+    system = prompts.plan_system_prompt("3-5", 5)
+    assert "依頼にある目印の種類の順に1つずつ作り、いちばん目立つ色をどれか1つ以上に使う" in system
+
+
+def test_plan_user_prompt_has_the_kinds_the_color_and_the_name_style() -> None:
+    user = prompts.plan_user_prompt(
+        "キツネの絵本", "3-5", ["持ち物", "体の模様", "体の形"], "水色", "最後をのばす音にする"
+    )
+    assert user == (
+        "依頼: キツネの絵本\n対象年齢: 3〜5歳\n"
+        "目印の種類: 1つ目は持ち物、2つ目は体の模様、3つ目は体の形。いちばん目立つ色は水色。\n"
+        "名前の響き（主人公が動物や生き物、物のとき）: 最後をのばす音にする。"
+    )
+
+
+def test_name_styles_give_no_name() -> None:
+    assert len(prompts.NAME_STYLES) > 1
+    for style in prompts.NAME_STYLES:
+        assert "「" not in style
+
+
 def test_plan_book_makes_one_synopsis_line_per_page() -> None:
     three = {**PLAN, "synopsis": PLAN["synopsis"][:3]}
     engine, llm = make_engine([json.dumps(three, ensure_ascii=False)])
@@ -491,6 +585,42 @@ def test_plan_prompt_has_the_name_rule() -> None:
         system = prompts.plan_system_prompt(age_range, 5)
         assert "主人公の名前は、その動物や人物に合う、呼びやすい名前にする" in system
         assert "ほかの動物の鳴き声（「にゃ」「わん」など）を名前に入れない" in system
+
+
+def test_plan_prompt_has_the_pet_name_rule() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.plan_system_prompt(age_range, 5)
+        assert (
+            "主人公が動物や生き物、物のときは、人の名前にせず、"
+            "ペットにつけるような短くてかわいい名前にし、依頼にある名前の響きに従う。"
+        ) in system
+        assert "主人公が人のときは、人らしい名前にする。" in system
+
+
+def test_page_prompt_has_the_background_rule() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.page_system_prompt(age_range)
+        assert "背景を必ず書く" in system
+        assert "そのページの場所（森、家の中、川べりなど）" in system
+        assert "時間や天気が分かるものを入れる。主人公だけの絵にしない。" in system
+
+
+def test_page_prompt_uses_the_marks_of_the_character_sheet() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.page_system_prompt(age_range)
+        assert "帽子" not in system
+        assert "主人公の設定にある目印を大げさに入れ、どのページでも同じ目印を使う" in system
+
+
+def test_plan_prompt_has_no_example_of_the_marks() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.plan_system_prompt(age_range, 5)
+        assert "帽子" not in system
+        assert "scarf" not in system
+        assert "この絵本の依頼と主人公に合わせて、この絵本のために新しく考える" in system
+        assert "色、形、模様、持ち物、体の特徴などから、種類の違うものを選ぶ" in system
+        assert "どれも大げさで目立つものにする" in system
+        assert '"a small orange fox"' in system
 
 
 def test_page_prompt_has_age_rule() -> None:
