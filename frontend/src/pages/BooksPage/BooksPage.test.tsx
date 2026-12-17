@@ -93,9 +93,7 @@ describe('BooksPage', () => {
     )
     renderPage()
 
-    const [making, failed, done] = within(await screen.findByRole('list', { name: '作った絵本' })).getAllByRole(
-      'link',
-    )
+    const [making, failed, done] = within(await screen.findByRole('list', { name: '作った絵本' })).getAllByRole('link')
     expect(within(making).getByText('作っています')).toBeDefined()
     expect(within(failed).getByText('うまく作れなかったページがあります')).toBeDefined()
     expect(within(done).queryByText('作っています')).toBeNull()
@@ -181,10 +179,10 @@ describe('BooksPage', () => {
     })
 
     it('cannot delete a book that is being made', async () => {
-      deleteServer(() => new Response(null, { status: 204 }), [
-        summary({ id: 'aaaa0001', status: 'making' }),
-        summary({ id: 'aaaa0002', title: '雨の日', status: 'failed' }),
-      ])
+      deleteServer(
+        () => new Response(null, { status: 204 }),
+        [summary({ id: 'aaaa0001', status: 'making' }), summary({ id: 'aaaa0002', title: '雨の日', status: 'failed' })],
+      )
       renderPage()
 
       const making = (await screen.findByRole('button', { name: '『こぎつねの ぼうけん』を削除' })) as HTMLButtonElement

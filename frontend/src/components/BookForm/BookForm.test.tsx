@@ -62,12 +62,7 @@ describe('BookForm', () => {
     expect(radio('横長（4:3）').checked).toBe(true)
     expect(radio('縦長（3:4）').checked).toBe(false)
     expect(pageCount().value).toBe('5')
-    expect([pageCount().type, pageCount().min, pageCount().max, pageCount().step]).toEqual([
-      'number',
-      '3',
-      '12',
-      '1',
-    ])
+    expect([pageCount().type, pageCount().min, pageCount().max, pageCount().step]).toEqual(['number', '3', '12', '1'])
   })
 
   it.each(['2', '13', '3.5', '', 'abc'])('does not submit %j pages and shows a message', (value) => {

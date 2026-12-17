@@ -1,7 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron'
 import { APP_SCHEME, APP_URL, resolveAppFile } from './protocol.js'
 import { startServer, type ServerHandle } from './server.js'
 import { FirstRunSetup, needsSetup, serverEnv, type SetupPaths, type SetupState } from './setup.js'

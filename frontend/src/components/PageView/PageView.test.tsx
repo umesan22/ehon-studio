@@ -61,7 +61,10 @@ function json(body: unknown, status = 200): Response {
 
 type Call = { method: string; url: string; body: unknown }
 
-function fakeServer(jobIds: string[] = ['j1', 'j2']): { calls: Call[]; fetchMock: ReturnType<typeof vi.fn<typeof fetch>> } {
+function fakeServer(jobIds: string[] = ['j1', 'j2']): {
+  calls: Call[]
+  fetchMock: ReturnType<typeof vi.fn<typeof fetch>>
+} {
   const calls: Call[] = []
   const queue = [...jobIds]
   const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
@@ -153,7 +156,11 @@ describe('PageView', () => {
     renderPage({ ...PAGE, warnings: ['方', '今日'] })
 
     const list = screen.getByRole('list', { name: '読み方を確認してください' })
-    expect(within(list).getAllByRole('listitem').map((item) => item.firstChild?.textContent)).toEqual(['方', '今日'])
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.firstChild?.textContent),
+    ).toEqual(['方', '今日'])
     expect(button('「方」の読みを直す')).toBeDefined()
     expect(button('「今日」の読みを直す')).toBeDefined()
   })
@@ -277,17 +284,16 @@ describe('PageView', () => {
     fireEvent.change(screen.getByLabelText('本文'), { target: { value: 'あたらしい' } })
     fireEvent.click(button('保存'))
 
-    expect((await screen.findByRole('alert')).textContent).toBe('保存できませんでした。サーバーの状態を確かめてください')
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '保存できませんでした。サーバーの状態を確かめてください',
+    )
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe('あたらしい')
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(onChanged).not.toHaveBeenCalled()
   })
 
   it('shows an error when regenerate fails after saving, with the saved text loaded again', async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(json(PAGE))
-      .mockResolvedValueOnce(json({}, 500))
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(json(PAGE)).mockResolvedValueOnce(json({}, 500))
     vi.stubGlobal('fetch', fetchMock)
     const onChanged = vi.fn<() => void>()
     renderPage(PAGE, onChanged)
@@ -306,7 +312,9 @@ describe('PageView', () => {
 
     fireEvent.click(button('絵を作り直す'))
 
-    expect((await screen.findByRole('alert')).textContent).toBe('作り直せませんでした。サーバーの状態を確かめてください')
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '作り直せませんでした。サーバーの状態を確かめてください',
+    )
     expect(button('絵を作り直す').disabled).toBe(false)
     expect(FakeEventSource.instances).toHaveLength(0)
   })

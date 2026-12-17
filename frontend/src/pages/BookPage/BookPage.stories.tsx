@@ -90,7 +90,9 @@ export const Done: Story = {
 
 export const Making: Story = {
   name: '作っている途中のページがある',
-  beforeEach: fakeServer(book([page(1), page(2, { text: '', status: 'running' }), page(3, { text: '', status: 'pending' })])),
+  beforeEach: fakeServer(
+    book([page(1), page(2, { text: '', status: 'running' }), page(3, { text: '', status: 'pending' })]),
+  ),
 }
 
 export const DeleteFails: Story = {

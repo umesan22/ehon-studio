@@ -8,7 +8,11 @@ const AGE_OPTIONS: { value: AgeRange; label: string; hint: string }[] = [
   { value: '3-5', label: '3〜5歳', hint: '1ページに1〜2文、50文字まで。ひらがなとカタカナで書きます。' },
   { value: '6-8', label: '6〜8歳', hint: '1ページに2〜3文、100文字まで。やさしい漢字にふりがなを付けて書きます。' },
   { value: '9-11', label: '9〜11歳', hint: '1ページに3〜4文、150文字まで。漢字にふりがなを付けて書きます。' },
-  { value: '12+', label: '12歳〜', hint: '1ページに4〜5文、200文字まで。漢字を使い、ふりがなは難しい語だけに付けます。' },
+  {
+    value: '12+',
+    label: '12歳〜',
+    hint: '1ページに4〜5文、200文字まで。漢字を使い、ふりがなは難しい語だけに付けます。',
+  },
 ]
 
 const STYLE_OPTIONS: { value: ArtStyle; label: string }[] = [

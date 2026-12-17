@@ -42,7 +42,10 @@ describe('samples', () => {
   })
 
   it('finds one sample by its id', async () => {
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => json([sample('a'), sample('b')])))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => json([sample('a'), sample('b')])),
+    )
 
     expect((await getSample('b')).id).toBe('b')
     await expect(getSample('c')).rejects.toThrow('Sample c does not exist')

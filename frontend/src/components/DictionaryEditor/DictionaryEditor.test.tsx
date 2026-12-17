@@ -58,26 +58,32 @@ describe('DictionaryEditor', () => {
     expect(onSave).toHaveBeenCalledWith([...ENTRIES, { surface: '太郎', kana: 'たろう', note: 'ともだち' }])
   })
 
-  it.each(['こぎつね', 'コギツネ', 'ケーキ', 'りゅうのすけ', 'ヴァイオリン'])('accepts the reading %s', async (kana) => {
-    const onSave = renderEditor([])
+  it.each(['こぎつね', 'コギツネ', 'ケーキ', 'りゅうのすけ', 'ヴァイオリン'])(
+    'accepts the reading %s',
+    async (kana) => {
+      const onSave = renderEditor([])
 
-    fill(addForm(), { surface: '語', kana })
-    fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
+      fill(addForm(), { surface: '語', kana })
+      fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
 
-    await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith([{ surface: '語', kana, note: '' }]))
-    expect(screen.queryByRole('alert')).toBeNull()
-  })
+      await vi.waitFor(() => expect(onSave).toHaveBeenCalledWith([{ surface: '語', kana, note: '' }]))
+      expect(screen.queryByRole('alert')).toBeNull()
+    },
+  )
 
-  it.each(['', 'kogitsune', '子狐', 'こぎ つね', 'こぎつね1', 'ｺｷﾞﾂﾈ', 'こぎつね〜'])('rejects the reading "%s"', (kana) => {
-    const onSave = renderEditor()
+  it.each(['', 'kogitsune', '子狐', 'こぎ つね', 'こぎつね1', 'ｺｷﾞﾂﾈ', 'こぎつね〜'])(
+    'rejects the reading "%s"',
+    (kana) => {
+      const onSave = renderEditor()
 
-    fill(addForm(), { surface: '子狐', kana })
-    fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
+      fill(addForm(), { surface: '子狐', kana })
+      fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
 
-    expect(screen.getByRole('alert').textContent).toBe('読みはひらがなかカタカナで入力してください')
-    expect(onSave).not.toHaveBeenCalled()
-    expect(input(addForm(), '読み').value).toBe(kana)
-  })
+      expect(screen.getByRole('alert').textContent).toBe('読みはひらがなかカタカナで入力してください')
+      expect(onSave).not.toHaveBeenCalled()
+      expect(input(addForm(), '読み').value).toBe(kana)
+    },
+  )
 
   it('asks for the surface', () => {
     const onSave = renderEditor()
@@ -171,7 +177,9 @@ describe('DictionaryEditor', () => {
     fill(addForm(), { surface: '太郎', kana: 'たろう' })
     fireEvent.click(within(addForm()).getByRole('button', { name: '追加' }))
 
-    expect((await screen.findByRole('alert')).textContent).toBe('保存できませんでした。サーバーの状態を確かめてください')
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '保存できませんでした。サーバーの状態を確かめてください',
+    )
     expect(input(addForm(), '表記').value).toBe('太郎')
     expect(onSave).toHaveBeenCalledTimes(1)
   })

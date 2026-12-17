@@ -28,15 +28,15 @@ extraResources:
       - pyproject.toml
       - uv.lock
       - ehon/**/*
-      - "!**/__pycache__"
-      - "!**/__pycache__/**"
+      - '!**/__pycache__'
+      - '!**/__pycache__/**'
   - from: ../frontend/dist
     to: frontend/dist
     filter:
-      - "**/*"
+      - '**/*'
       # The license file goes to licenses/ below.
-      - "!.vite"
-      - "!.vite/**"
+      - '!.vite'
+      - '!.vite/**'
   - from: resources/uv
     to: uv
     filter:
@@ -61,7 +61,7 @@ mac:
       arch: arm64
   icon: build/icon.png
   category: public.app-category.education
-  identity: "-"
+  identity: '-'
   # Hardened runtime with an ad-hoc signature rejects Electron's own frameworks
   # (library validation), so the app would not start.
   hardenedRuntime: false

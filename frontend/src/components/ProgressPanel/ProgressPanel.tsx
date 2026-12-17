@@ -91,11 +91,7 @@ function ProgressPanel({ bookId, pageIndex, jobId, onDone, onFailed, retryTarget
       <p>
         {label} {percent}%
       </p>
-      {loading ? (
-        <progress aria-label={label} max={100} />
-      ) : (
-        <progress aria-label={label} max={100} value={percent} />
-      )}
+      {loading ? <progress aria-label={label} max={100} /> : <progress aria-label={label} max={100} value={percent} />}
     </section>
   )
 }

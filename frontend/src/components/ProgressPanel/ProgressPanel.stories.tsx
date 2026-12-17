@@ -101,7 +101,10 @@ export const DrawingImage: Story = {
 
 export const LoadingModel: Story = {
   name: 'モデルを準備している',
-  beforeEach: fakeServer({ job: [event('reading', READING, 15, 100), event('loading', '絵のモデルを準備しています', 15)] }, 0),
+  beforeEach: fakeServer(
+    { job: [event('reading', READING, 15, 100), event('loading', '絵のモデルを準備しています', 15)] },
+    0,
+  ),
 }
 
 export const FailedThenRetry: Story = {

@@ -1,7 +1,7 @@
 {
   "name": "ehon-studio-desktop",
-  "private": true,
   "version": "0.1.0",
+  "private": true,
   "description": "ehon-studio desktop app",
   "main": "out/main.js",
   "scripts": {

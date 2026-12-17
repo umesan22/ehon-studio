@@ -175,7 +175,11 @@ function BookPage({ readOnly = false }: Props) {
         )}
       </div>
       {confirmingDelete && (
-        <DeleteBookDialog title={title} onDelete={() => handleDelete(book.id)} onClose={() => setConfirmingDelete(false)} />
+        <DeleteBookDialog
+          title={title}
+          onDelete={() => handleDelete(book.id)}
+          onClose={() => setConfirmingDelete(false)}
+        />
       )}
     </section>
   )

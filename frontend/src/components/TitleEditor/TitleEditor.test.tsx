@@ -184,7 +184,9 @@ describe('TitleEditor', () => {
     ['500', new ApiError('PATCH /books/b1 failed: 500', 500), FAILED_MESSAGE],
     ['no server', new TypeError('Failed to fetch'), FAILED_MESSAGE],
   ])('stays open and tells why on %s, then can try again', async (_name, failure, message) => {
-    const { onSave } = renderEditor({ onSave: vi.fn<(title: string) => Promise<void>>().mockRejectedValueOnce(failure) })
+    const { onSave } = renderEditor({
+      onSave: vi.fn<(title: string) => Promise<void>>().mockRejectedValueOnce(failure),
+    })
     fireEvent.click(button('題名を変える'))
     type('あめの ひの コン')
 
