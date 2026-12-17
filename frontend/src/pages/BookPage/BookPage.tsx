@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { ApiError, bookPdfUrl, deleteBook, getBook } from '../../api/books'
+import { ApiError, bookPdfUrl, deleteBook, editBookTitle, getBook } from '../../api/books'
 import DeleteBookDialog from '../../components/DeleteBookDialog/DeleteBookDialog'
 import PageNavigator from '../../components/PageNavigator/PageNavigator'
 import PageView from '../../components/PageView/PageView'
 import ProgressPanel from '../../components/ProgressPanel/ProgressPanel'
+import TitleEditor from '../../components/TitleEditor/TitleEditor'
 import type { Book, PageStatus } from '../../types'
 import styles from './BookPage.module.scss'
 
@@ -96,8 +97,8 @@ function BookPage({ readOnly = false }: Props) {
   // The server makes a PDF only of a book whose pages are all done and not being made again.
   const finished = book.pages.length > 0 && book.pages.every((page) => page.status === 'done')
   const canDownload = finished && busyPages.size === 0
-  // The server refuses to delete a book while a job is making its pages.
-  const canDelete = !book.pages.some((page) => isMaking(page.status)) && busyPages.size === 0
+  // The server refuses to delete a book, or change its title, while a job is making its pages.
+  const canChange = !book.pages.some((page) => isMaking(page.status)) && busyPages.size === 0
   const title = book.title || book.request_text
 
   async function handleDelete(bookId: string): Promise<void> {
@@ -110,9 +111,20 @@ function BookPage({ readOnly = false }: Props) {
     await navigate('/books')
   }
 
+  async function handleSaveTitle(bookId: string, newTitle: string): Promise<void> {
+    const saved = await editBookTitle(bookId, newTitle)
+    // Only the title: the pages on the screen follow their own jobs.
+    setBook((prev) => (prev && prev.id === saved.id ? { ...prev, title: saved.title } : prev))
+  }
+
   return (
     <section ref={sectionRef} className={styles.book}>
-      <h2 className={styles.title}>{title}</h2>
+      {/* The samples have no server: the title cannot be changed. */}
+      {readOnly ? (
+        <h2 className={styles.title}>{title}</h2>
+      ) : (
+        <TitleEditor title={title} disabled={!canChange} onSave={(newTitle) => handleSaveTitle(book.id, newTitle)} />
+      )}
       {bookJobId && (
         <div className={styles.progress}>
           <ProgressPanel bookId={book.id} jobId={bookJobId} onDone={reload} onFailed={reload} />
@@ -155,7 +167,7 @@ function BookPage({ readOnly = false }: Props) {
               )}
             </div>
             <div className={styles.delete}>
-              <button type="button" disabled={!canDelete} onClick={() => setConfirmingDelete(true)}>
+              <button type="button" disabled={!canChange} onClick={() => setConfirmingDelete(true)}>
                 この絵本を削除
               </button>
             </div>

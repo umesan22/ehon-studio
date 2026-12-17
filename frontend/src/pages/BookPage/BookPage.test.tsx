@@ -541,6 +541,141 @@ describe('BookPage', () => {
     })
   })
 
+  describe('changing the title', () => {
+    function titleServer(patchResponses: Array<(title: string) => Response>, pages: Page[] = [DONE_PAGE], title = '') {
+      const fetchMock = vi.fn<typeof fetch>((_input, init) => {
+        if (init?.method === 'PATCH') {
+          const next = patchResponses.shift()
+          const sent = (JSON.parse(String(init.body)) as { title: string }).title
+          return next ? Promise.resolve(next(sent)) : Promise.reject(new TypeError('Failed to fetch'))
+        }
+        return Promise.resolve(json({ ...book(pages), title }))
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      return fetchMock
+    }
+
+    function saved(sent: string): Response {
+      return json({ ...book([DONE_PAGE]), title: sent })
+    }
+
+    function patchCalls(fetchMock: ReturnType<typeof titleServer>): Array<[string, unknown]> {
+      return fetchMock.mock.calls
+        .filter(([, init]) => init?.method === 'PATCH')
+        .map(([input, init]) => [String(input), JSON.parse(String(init?.body))])
+    }
+
+    function titleInput(): HTMLInputElement {
+      return screen.getByRole('textbox', { name: '題名' }) as HTMLInputElement
+    }
+
+    async function openEditor(): Promise<void> {
+      fireEvent.click(await screen.findByRole('button', { name: '題名を変える' }))
+    }
+
+    it.each([
+      ['保存', () => fireEvent.click(button('保存'))],
+      ['Enter', () => fireEvent.submit(titleInput())],
+    ])('saves the title with %s and shows it', async (_name, save) => {
+      const fetchMock = titleServer([saved], [DONE_PAGE], 'コンと どんぐり')
+      renderBookPage()
+      await openEditor()
+      expect(titleInput().value).toBe('コンと どんぐり')
+      expect(document.activeElement).toBe(titleInput())
+
+      fireEvent.change(titleInput(), { target: { value: ' あめの ひの コン ' } })
+      save()
+
+      await vi.waitFor(() => expect(screen.queryByRole('textbox', { name: '題名' })).toBeNull())
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('あめの ひの コン')
+      expect(patchCalls(fetchMock)).toEqual([[`${API_BASE}/books/b1`, { title: 'あめの ひの コン' }]])
+    })
+
+    it('shows the request of a book without a title and starts the input from it', async () => {
+      titleServer([])
+      renderBookPage()
+      await openEditor()
+
+      expect(titleInput().value).toBe('キツネの絵本')
+      expect(button('保存').disabled).toBe(true)
+    })
+
+    it('uses the new title when the book is deleted', async () => {
+      titleServer([saved])
+      renderBookPage()
+      await openEditor()
+      fireEvent.change(titleInput(), { target: { value: 'あめの ひ' } })
+      fireEvent.click(button('保存'))
+      await vi.waitFor(() => expect(screen.queryByRole('textbox', { name: '題名' })).toBeNull())
+
+      fireEvent.click(button('この絵本を削除'))
+
+      expect(within(screen.getByRole('dialog')).getByText(/『あめの ひ』を削除します。/)).toBeDefined()
+    })
+
+    it.each([
+      ['やめる', () => fireEvent.click(button('やめる'))],
+      ['Esc', () => fireEvent.keyDown(titleInput(), { key: 'Escape' })],
+    ])('closes with %s without saving', async (_name, cancel) => {
+      const fetchMock = titleServer([saved], [DONE_PAGE], 'コンと どんぐり')
+      renderBookPage()
+      await openEditor()
+      fireEvent.change(titleInput(), { target: { value: 'あめの ひ' } })
+
+      cancel()
+
+      expect(screen.queryByRole('textbox', { name: '題名' })).toBeNull()
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('コンと どんぐり')
+      expect(patchCalls(fetchMock)).toEqual([])
+    })
+
+    it.each([
+      ['409', () => json({ detail: 'book is being generated' }, 409), '作っている途中のページがあるので題名を変えられません'],
+      ['500', () => json({}, 500), '題名を保存できませんでした。サーバーの状態を確かめてください'],
+    ])('stays open and tells why on %s, then can try again', async (_name, failure, message) => {
+      const fetchMock = titleServer([failure, saved])
+      renderBookPage()
+      await openEditor()
+      fireEvent.change(titleInput(), { target: { value: 'あめの ひ' } })
+
+      fireEvent.click(button('保存'))
+
+      expect((await screen.findByRole('alert')).textContent).toBe(message)
+      expect(titleInput().value).toBe('あめの ひ')
+      expect(button('保存').disabled).toBe(false)
+
+      fireEvent.click(button('保存'))
+
+      await vi.waitFor(() => expect(screen.queryByRole('textbox', { name: '題名' })).toBeNull())
+      expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('あめの ひ')
+      expect(patchCalls(fetchMock)).toHaveLength(2)
+    })
+
+    it.each(['pending', 'running'] as const)('cannot change the title while a page is %s', async (status) => {
+      titleServer([], [DONE_PAGE, { ...PENDING_PAGE, index: 2, status }])
+      renderBookPage()
+      await screen.findByText('1 / 2')
+
+      expect(button('題名を変える').disabled).toBe(true)
+    })
+
+    it('cannot change the title while a page is made again', async () => {
+      const fetchMock = vi.fn<typeof fetch>((_input, init) =>
+        Promise.resolve(init?.method === 'POST' ? json({ job_id: 'j1' }, 202) : json(book([DONE_PAGE]))),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+      renderBookPage()
+      expect((await screen.findByRole('button', { name: '題名を変える' }) as HTMLButtonElement).disabled).toBe(false)
+
+      fireEvent.click(button('絵を作り直す'))
+      await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+      expect(button('題名を変える').disabled).toBe(true)
+
+      FakeEventSource.instances[0].emit('done')
+      await vi.waitFor(() => expect(button('題名を変える').disabled).toBe(false))
+    })
+  })
+
   it('only shows and turns the pages when read only', async () => {
     const pages = [DONE_PAGE, { ...DONE_PAGE, index: 2 }]
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
@@ -557,6 +692,8 @@ describe('BookPage', () => {
     expect(screen.queryByRole('button', { name: '本文を編集' })).toBeNull()
     expect(screen.queryByText('PDF で絵本をダウンロード')).toBeNull()
     expect(screen.queryByRole('button', { name: 'この絵本を削除' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '題名を変える' })).toBeNull()
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('キツネの絵本')
     fireEvent.click(button('次へ'))
     expect(shownPage()).toBe('2ページ')
   })

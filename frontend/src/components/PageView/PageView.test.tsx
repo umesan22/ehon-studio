@@ -258,6 +258,7 @@ describe('PageView', () => {
 
     fireEvent.click(button('本文を編集'))
     expect((screen.getByLabelText('本文') as HTMLTextAreaElement).value).toBe(PAGE.text)
+    expect(screen.queryByText('本文')).toBeNull()
     expect(button('絵を作り直す').disabled).toBe(true)
 
     fireEvent.click(button('やめる'))

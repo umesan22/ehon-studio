@@ -45,12 +45,17 @@ function book(pages: Page[]): Book {
   }
 }
 
-function fakeServer(loaded: Book, deleteStatus = 204) {
+function fakeServer(loaded: Book, deleteStatus = 204, patchStatus = 200) {
   return () => {
     const originalFetch = globalThis.fetch
     setFetch(async (_input: RequestInfo | URL, init?: RequestInit) => {
       await new Promise((resolve) => setTimeout(resolve, 400))
       if (init?.method === 'DELETE') return new Response(null, { status: deleteStatus })
+      if (init?.method === 'PATCH') {
+        if (patchStatus !== 200) return new Response(JSON.stringify({ detail: 'failed' }), { status: patchStatus })
+        const { title } = JSON.parse(String(init.body)) as { title: string }
+        return new Response(JSON.stringify({ ...loaded, title }), { status: 200 })
+      }
       return new Response(JSON.stringify(loaded), { status: 200 })
     })
     return () => setFetch(originalFetch)
@@ -91,4 +96,9 @@ export const Making: Story = {
 export const DeleteFails: Story = {
   name: '削除に失敗する',
   beforeEach: fakeServer(DONE, 500),
+}
+
+export const TitleFails: Story = {
+  name: '題名の保存に失敗する',
+  beforeEach: fakeServer(DONE, 204, 500),
 }
