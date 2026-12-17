@@ -161,10 +161,7 @@ function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChang
               void handleSave(draft)
             }}
           >
-            <label>
-              本文
-              <textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
-            </label>
+            <textarea aria-label="本文" value={draft} onChange={(event) => setDraft(event.target.value)} />
             <div className={styles.editActions}>
               <button type="submit" className={styles.save} disabled={busy}>
                 保存

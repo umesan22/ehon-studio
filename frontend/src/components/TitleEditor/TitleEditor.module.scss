@@ -1,0 +1,84 @@
+@use '../../styles/mixins' as *;
+
+.editor {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+
+  &::after {
+    content: '';
+    display: block;
+    inline-size: 56px;
+    block-size: 4px;
+    border-radius: 2px;
+    background: var(--sun);
+  }
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(1.4rem, 3vw, 1.8rem);
+  text-align: center;
+}
+
+.editButton {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
+  color: var(--ink-soft);
+
+  &:hover:not(:disabled) {
+    color: var(--ink);
+  }
+}
+
+.edit {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  inline-size: min(100%, 40rem);
+
+  // The same frame as the text areas (global.scss), which text inputs do not get.
+  input {
+    font: inherit;
+    font-size: 1.05rem;
+    color: var(--ink);
+    inline-size: 100%;
+    padding: 10px 14px;
+    border: 2px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+}
+
+.editActions {
+  display: flex;
+  gap: 8px;
+}
+
+@media (width < 640px) {
+  .edit {
+    grid-template-columns: 1fr;
+  }
+}
+
+.save {
+  @include primary-button;
+}
+
+.error {
+  @include error-text;
+
+  inline-size: min(100%, 40rem);
+}

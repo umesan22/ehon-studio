@@ -52,6 +52,18 @@ export function bookPdfUrl(bookId: string): string {
   return `${API_BASE}/books/${encodeURIComponent(bookId)}/pdf`
 }
 
+export async function editBookTitle(bookId: string, title: string): Promise<Book> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  })
+  if (!response.ok) {
+    throw new ApiError(`PATCH /books/${bookId} failed: ${response.status}`, response.status)
+  }
+  return (await response.json()) as Book
+}
+
 export async function editPageText(bookId: string, pageIndex: number, text: string): Promise<Page> {
   const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/pages/${pageIndex}`, {
     method: 'PATCH',
