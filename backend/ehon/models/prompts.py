@@ -1,12 +1,38 @@
 """Instructions given to the story LLM."""
 
 import json
+from collections.abc import Sequence
 
 from ehon.models.age_rules import AGE_RULES
 from ehon.schemas import AgeRange, Book
 
 IMAGE_PROMPT_SUFFIX = "empty space at the bottom, no text, no letters"
 PLAN_MARKS = 3
+# Kinds and colors of the marks of the main character. The app picks them for each
+# book, because the model draws the same marks (a red hat) whatever the prompt says.
+# They name no thing, so the model still thinks up the marks.
+MARK_KINDS: tuple[str, ...] = ("体の模様", "体の形", "持ち物", "身に着ける物", "顔のまわりの特徴")
+MARK_COLORS: tuple[str, ...] = (
+    "紫",
+    "水色",
+    "黄緑",
+    "オレンジ",
+    "ピンク",
+    "黄色",
+    "紺",
+    "白",
+    "金色",
+    "赤",
+)
+# Kinds of the sound of the name of an animal main character, picked for each book
+# for the same reason. They give no name, so the model still thinks one up.
+NAME_STYLES: tuple[str, ...] = (
+    "同じ音を2回くり返す",
+    "最後をのばす音にする",
+    "食べ物やお菓子からとる",
+    "見た目の色や形からとる",
+    "動きやしぐさからとる",
+)
 
 # Rules on how a page text is written. The pauses of the narration depend on
 # onomatopoeia and dialogue being separated by "。".
@@ -51,7 +77,9 @@ _FURIGANA_NOTE = "ふりがなはアプリが付けるので、本文にかっ�
 
 _IMAGE_RULES = f"""\
 - 英語で書く。
-- 主人公の服の色や帽子などの目印を大げさに入れ、どのページでも同じ目印を使う。
+- 主人公の設定にある目印を大げさに入れ、どのページでも同じ目印を使う。
+- 背景を必ず書く。そのページの場所（森、家の中、川べりなど）と、時間や天気が分かるものを入れる。\
+主人公だけの絵にしない。
 - 絵の中に文字を描かせない。末尾は必ず「{IMAGE_PROMPT_SUFFIX}」で終える。"""
 
 
@@ -129,11 +157,16 @@ def plan_system_prompt(age_range: AgeRange, page_count: int) -> str:
             f"- 対象年齢は{rule.label}。題名と名前とあらすじは、この年齢の子が読める言葉で書く。"
             f"文字の使い方: {_script_rule(age_range)}",
             "- 主人公の名前は、その動物や人物に合う、呼びやすい名前にする。"
+            "主人公が動物や生き物、物のときは、人の名前にせず、"
+            "ペットにつけるような短くてかわいい名前にし、依頼にある名前の響きに従う。"
+            "主人公が人のときは、人らしい名前にする。"
             "ほかの動物の鳴き声（「にゃ」「わん」など）を名前に入れない。",
             '- appearance は主人公がどんな姿かを英語の短い句で書く（例: "a small orange fox"）。',
             f"- marks は、どのページの挿絵でも主人公だと分かる見た目の目印を{PLAN_MARKS}つ、"
-            "英語の短い句で書く。服や帽子の色など、大げさで目立つものにする"
-            '（例: "a big bright green scarf"）。',
+            "英語の短い句で書く。marks は、この絵本の依頼と主人公に合わせて、"
+            "この絵本のために新しく考える。色、形、模様、持ち物、体の特徴などから、"
+            "種類の違うものを選ぶ。どれも大げさで目立つものにする。"
+            "依頼にある目印の種類の順に1つずつ作り、いちばん目立つ色をどれか1つ以上に使う。",
             f"- synopsis は{page_count}つ。1ページに1つ、そのページで何が起きるかを1文で書く。",
             "- 始まり、出来事、終わりのある話にする。"
             f"最後の{page_count}ページ目で話を終える（結末にする）。"
@@ -171,9 +204,25 @@ def reference_prompt(character_sheet: str) -> str:
     return f"{look.strip()}, {REFERENCE_PROMPT_SUFFIX}"
 
 
-def plan_user_prompt(request_text: str, age_range: AgeRange) -> str:
-    """User message for planning a book from the request."""
-    return f"依頼: {request_text}\n対象年齢: {AGE_RULES[age_range].label}"
+def plan_user_prompt(
+    request_text: str,
+    age_range: AgeRange,
+    mark_kinds: Sequence[str],
+    mark_color: str,
+    name_style: str,
+) -> str:
+    """User message for planning a book from the request.
+
+    ``mark_kinds`` (one for each mark, in order) and ``mark_color`` are what the
+    marks of the main character are made from. ``name_style`` is the sound of the
+    name when the main character is not a person.
+    """
+    ordinals = "、".join(f"{i}つ目は{kind}" for i, kind in enumerate(mark_kinds, start=1))
+    return (
+        f"依頼: {request_text}\n対象年齢: {AGE_RULES[age_range].label}\n"
+        f"目印の種類: {ordinals}。いちばん目立つ色は{mark_color}。\n"
+        f"名前の響き（主人公が動物や生き物、物のとき）: {name_style}。"
+    )
 
 
 RESOLVER_SYSTEM_PROMPT = """あなたは日本語の読み方を判断します。

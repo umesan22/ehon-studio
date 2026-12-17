@@ -4,6 +4,7 @@ transformers and torch are in the optional ``models`` group, so they are importe
 only inside the functions that load and run the model.
 """
 
+import random
 import re
 from collections.abc import Callable
 from typing import Annotated, Any, Protocol
@@ -223,8 +224,10 @@ class LocalStoryEngine:
         self,
         manager: ModelManager | None = None,
         generate_text: GenerateText | None = None,
+        rng: random.Random | None = None,
     ) -> None:
         self._manager = manager if manager is not None else ModelManager()
+        self._rng = rng if rng is not None else random.Random()
         self._generate: GenerateText = (
             generate_text if generate_text is not None else self.generate_text
         )
@@ -275,10 +278,18 @@ class LocalStoryEngine:
         raise StoryError(f"文章生成の出力を使えませんでした: {reason}")
 
     def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
-        """Decide the title, the main character and a synopsis of ``page_count`` lines."""
+        """Decide the title, the main character and a synopsis of ``page_count`` lines.
+
+        The kinds and the color of the marks and the sound of the name are picked
+        here for each book. A retry is asked with the same user message, so it keeps
+        them.
+        """
+        mark_kinds = self._rng.sample(prompts.MARK_KINDS, prompts.PLAN_MARKS)
+        mark_color = self._rng.choice(prompts.MARK_COLORS)
+        name_style = self._rng.choice(prompts.NAME_STYLES)
         return self._ask(
             prompts.plan_system_prompt(age_range, page_count),
-            prompts.plan_user_prompt(request_text, age_range),
+            prompts.plan_user_prompt(request_text, age_range, mark_kinds, mark_color, name_style),
             PLAN_MAX_NEW_TOKENS,
             lambda output: _parse_plan(output, page_count),
             lambda: None,
