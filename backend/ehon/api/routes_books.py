@@ -42,6 +42,10 @@ class CreateBookRequest(BaseModel):
     aspect: Aspect = "landscape"
 
 
+class EditBookRequest(BaseModel):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
 class EditPageRequest(BaseModel):
     text: str
 
@@ -85,6 +89,23 @@ def list_books(state: State) -> list[BookSummary]:
 @router.get("/books/{book_id}")
 def get_book(book_id: str, state: State) -> Book:
     return _book(state, book_id)
+
+
+@router.patch("/books/{book_id}")
+def edit_book(book_id: str, body: EditBookRequest, state: State) -> Book:
+    """Change the title of a book. Nothing else of the book, its pages or files changes.
+
+    The title is saved as it is given, without making it kana. 409 while a job of
+    one of its pages is left: the job would save its own copy of book.json over it.
+    page_lock is held until book.json is written, so no job is submitted in between.
+    """
+    with state.page_lock:
+        book = _book(state, book_id)
+        if any(key[0] == book_id for key in state.page_jobs):
+            raise HTTPException(status_code=409, detail="book is being generated")
+        book.title = body.title
+        state.store.save_book(book)
+    return book
 
 
 @router.delete("/books/{book_id}", status_code=204)
