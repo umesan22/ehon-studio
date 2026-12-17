@@ -623,6 +623,32 @@ def test_plan_prompt_has_no_example_of_the_marks() -> None:
         assert '"a small orange fox"' in system
 
 
+def word_rules(age_range: AgeRange) -> list[str]:
+    return [
+        f"言葉は、{AGE_RULES[age_range].label}の子がふだんの会話で使う、やさしい言葉だけを使う。"
+        "むずかしい言葉、古い言葉、書き言葉、意味のあいまいなたとえは使わない。",
+        "ない言葉を作らない。知っている言葉の形を変えない。",
+    ]
+
+
+def test_page_prompt_has_the_word_rules() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.page_system_prompt(age_range)
+        for rule in word_rules(age_range):
+            assert rule in system
+    assert "0〜2歳の子がふだんの会話で使う" in prompts.page_system_prompt("0-2")
+    assert "3〜5歳の子がふだんの会話で使う" in prompts.page_system_prompt("3-5")
+    assert "6〜8歳の子がふだんの会話で使う" in prompts.page_system_prompt("6-8")
+
+
+def test_plan_prompt_has_the_word_rules() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.plan_system_prompt(age_range, 5)
+        assert "題名と名前とあらすじは、この年齢の子が読める言葉で書く。" in system
+        for rule in word_rules(age_range):
+            assert rule in system
+
+
 def test_page_prompt_has_age_rule() -> None:
     assert "3〜5歳。1〜2文、50文字まで" in prompts.page_system_prompt("3-5")
     assert "0〜2歳。1文、20文字まで" in prompts.page_system_prompt("0-2")

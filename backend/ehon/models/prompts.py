@@ -55,10 +55,22 @@ _COMMON_STYLE_RULES = [
 ]
 
 
+def _word_rules(age_range: AgeRange) -> list[str]:
+    """Rules on the words, for the page text and for the title, name and synopsis.
+
+    No example words are given, because the model leans on the words of examples.
+    """
+    return [
+        f"- 言葉は、{AGE_RULES[age_range].label}の子がふだんの会話で使う、やさしい言葉だけを使う。"
+        "むずかしい言葉、古い言葉、書き言葉、意味のあいまいなたとえは使わない。",
+        "- ない言葉を作らない。知っている言葉の形を変えない。",
+    ]
+
+
 def text_style_rules(age_range: AgeRange) -> str:
     """Rules on how a page text of ``age_range`` is written."""
     onomatopoeia = _ONOMATOPOEIA_RULE_0_2 if age_range == "0-2" else _ONOMATOPOEIA_RULE
-    return "\n".join([onomatopoeia, *_COMMON_STYLE_RULES])
+    return "\n".join([onomatopoeia, *_COMMON_STYLE_RULES, *_word_rules(age_range)])
 
 
 # For 0 to 5 years the model writes ordinary Japanese and the app turns it into
@@ -156,6 +168,7 @@ def plan_system_prompt(age_range: AgeRange, page_count: int) -> str:
         [
             f"- 対象年齢は{rule.label}。題名と名前とあらすじは、この年齢の子が読める言葉で書く。"
             f"文字の使い方: {_script_rule(age_range)}",
+            *_word_rules(age_range),
             "- 主人公の名前は、その動物や人物に合う、呼びやすい名前にする。"
             "主人公が動物や生き物、物のときは、人の名前にせず、"
             "ペットにつけるような短くてかわいい名前にし、依頼にある名前の響きに従う。"
