@@ -288,6 +288,20 @@ def generate_page(
     return run.run(stages)
 
 
+def _effective_target(page: Page, target: RegenerateTarget) -> RegenerateTarget:
+    """``all`` when the page has nothing to make ``target`` from, else ``target``.
+
+    A page whose story stage failed has no text and no image prompt, so every
+    target makes it from its story. A page without an image prompt has its
+    picture made from its story too.
+    """
+    if not page.text.strip():
+        return "all"
+    if target == "image" and not page.image_prompt.strip():
+        return "all"
+    return target
+
+
 def regenerate_page(
     book_id: str,
     index: int,
@@ -307,13 +321,17 @@ def regenerate_page(
     made, the page's ``narration`` becomes true; when it fails, it stays false.
     ``all`` on a page without narration skips the audio. The book's
     ``narration`` is not changed.
+
+    A page without text, or ``image`` on a page without an image prompt, is made
+    with every stage (_effective_target). ``audio`` then still adds the audio to a
+    page without narration.
     """
     store, engines = defaults(store, engines)
     book = load_book(store, book_id)
     page = next((p for p in book.pages if p.index == index), None)
     if page is None:
         raise KeyError(f"book {book_id!r} has no page {index}")
-    stages = REGENERATE_STAGES[target]
+    stages = REGENERATE_STAGES[_effective_target(page, target)]
     if target != "audio":
         stages = stages_for(stages, page.narration)
     stages = _with_plan(book, stages)
