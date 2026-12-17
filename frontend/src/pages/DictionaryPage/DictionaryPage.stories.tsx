@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { DictionaryEntry } from '../../types'
+import type { DictionaryEntry } from '@/types'
 import DictionaryPage from './DictionaryPage'
 
 function setFetch(value: unknown): void {

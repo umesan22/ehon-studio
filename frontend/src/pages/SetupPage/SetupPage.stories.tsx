@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { SetupBridge, SetupState, SetupStepStatus } from '../../types'
+import type { SetupBridge, SetupState, SetupStepStatus } from '@/types'
 import SetupPage from './SetupPage'
 
 const LABELS = ['PCの確認', 'Python 環境の準備', 'モデルのダウンロード', '起動'] as const

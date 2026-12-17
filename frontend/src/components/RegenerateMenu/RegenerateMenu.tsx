@@ -1,4 +1,4 @@
-import type { RegenerateTarget } from '../../types'
+import type { RegenerateTarget } from '@/types'
 import styles from './RegenerateMenu.module.scss'
 
 type Props = {

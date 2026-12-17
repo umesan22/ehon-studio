@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { listSamples, sampleFileUrl } from '../../api/samples'
-import type { Book } from '../../types'
+import { listSamples, sampleFileUrl } from '@/api/samples'
+import type { Book } from '@/types'
 import styles from './SamplesPage.module.scss'
 
 // The cover: the first page with its text, or without it.

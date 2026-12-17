@@ -1,4 +1,4 @@
-import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
+import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '@/types'
 import { API_BASE } from './client'
 import { getSample, sampleFileUrl, STATIC_SAMPLES } from './samples'
 

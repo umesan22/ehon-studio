@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
-import type { DictionaryEntry } from '../../types'
+import type { DictionaryEntry } from '@/types'
 import DictionaryEditor from './DictionaryEditor'
 
 const ENTRIES: DictionaryEntry[] = [

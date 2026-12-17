@@ -1,4 +1,4 @@
-import type { DictionaryEntry } from '../types'
+import type { DictionaryEntry } from '@/types'
 import { API_BASE } from './client'
 
 async function getEntries(path: string): Promise<DictionaryEntry[]> {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { SetupBridge, SetupState, SetupStepStatus } from '../../types'
+import type { SetupBridge, SetupState, SetupStepStatus } from '@/types'
 import styles from './SetupPage.module.scss'
 
 const STATUS_TEXT: Record<SetupStepStatus, string> = {

@@ -1,4 +1,4 @@
-import type { SetupBridge } from '../types'
+import type { SetupBridge } from '@/types'
 
 declare global {
   interface Window {

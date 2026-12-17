@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from '../../api/client'
-import type { BookSummary } from '../../types'
+import { API_BASE } from '@/api/client'
+import type { BookSummary } from '@/types'
 import BooksPage from './BooksPage'
 
 function summary(overrides: Partial<BookSummary> = {}): BookSummary {

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from '../../api/client'
-import type { Page, ProgressEvent } from '../../types'
+import { API_BASE } from '@/api/client'
+import type { Page, ProgressEvent } from '@/types'
 import PageView from './PageView'
 
 class FakeEventSource {

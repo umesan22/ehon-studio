@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useId, useState } from 'react'
-import type { AgeRange, ArtStyle, Aspect, CreateBookRequest } from '../../types'
+import type { AgeRange, ArtStyle, Aspect, CreateBookRequest } from '@/types'
 import styles from './BookForm.module.scss'
 
 // Keep the hints in sync with AGE_RULES in backend/ehon/models/age_rules.py.

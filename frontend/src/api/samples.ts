@@ -1,4 +1,4 @@
-import type { Book } from '../types'
+import type { Book } from '@/types'
 
 // Built with VITE_STATIC_SAMPLES=1 for GitHub Pages: no server, the books come from samples/.
 export const STATIC_SAMPLES: boolean = import.meta.env.VITE_STATIC_SAMPLES === '1'

@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
-import { getBookDictionary, putBookDictionary } from '../../api/dictionary'
-import { entryError, trimEntry, upsertEntry } from '../../dictionary'
+import { getBookDictionary, putBookDictionary } from '@/api/dictionary'
+import { entryError, trimEntry, upsertEntry } from '@/dictionary'
 import styles from './FixReadingDialog.module.scss'
 
 const SAVE_FAILED_MESSAGE = '辞書に登録できませんでした。サーバーの状態を確かめてください'

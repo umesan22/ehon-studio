@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import type { Book, Page } from '../../types'
+import type { Book, Page } from '@/types'
 import BookPage from './BookPage'
 
 function setFetch(value: unknown): void {

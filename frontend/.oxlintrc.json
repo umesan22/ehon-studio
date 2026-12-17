@@ -3,6 +3,10 @@
   "plugins": ["react", "typescript", "oxc", "vitest"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "no-restricted-imports": [
+      "error",
+      { "patterns": [{ "regex": "^\\.\\./", "message": "Import from another folder with @/ (src/), not ../" }] }
+    ]
   }
 }

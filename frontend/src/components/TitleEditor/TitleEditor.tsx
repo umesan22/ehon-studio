@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { ApiError } from '../../api/books'
+import { ApiError } from '@/api/books'
 import styles from './TitleEditor.module.scss'
 
 const BUSY_MESSAGE = '作っている途中のページがあるので題名を変えられません'

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from './api/client'
+import { API_BASE } from '@/api/client'
 import App from './App'
 
 afterEach(() => {

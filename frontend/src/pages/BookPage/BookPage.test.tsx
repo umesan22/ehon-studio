@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from '../../api/client'
-import type { Book, Page, ProgressEvent } from '../../types'
-import NewBookPage from '../NewBookPage/NewBookPage'
+import { API_BASE } from '@/api/client'
+import NewBookPage from '@/pages/NewBookPage/NewBookPage'
+import type { Book, Page, ProgressEvent } from '@/types'
 import BookPage from './BookPage'
 
 class FakeEventSource {

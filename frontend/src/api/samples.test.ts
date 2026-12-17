@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Book } from '../types'
+import type { Book } from '@/types'
 import { getSample, listSamples, sampleFileUrl } from './samples'
 
 function sample(id: string): Book {

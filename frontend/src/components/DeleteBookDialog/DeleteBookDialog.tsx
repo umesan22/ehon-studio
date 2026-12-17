@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ApiError } from '../../api/books'
+import { ApiError } from '@/api/books'
 import styles from './DeleteBookDialog.module.scss'
 
 const BUSY_MESSAGE = '作っている途中のページがあるので削除できません'
