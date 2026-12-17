@@ -2,9 +2,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '@/api/client'
+import BookPage from '@/pages/BookPage/BookPage'
 import NewBookPage from '@/pages/NewBookPage/NewBookPage'
 import type { Book, Page, ProgressEvent } from '@/types'
-import BookPage from './BookPage'
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []

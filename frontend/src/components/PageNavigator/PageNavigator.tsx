@@ -1,4 +1,4 @@
-import styles from './PageNavigator.module.scss'
+import styles from '@/components/PageNavigator/PageNavigator.module.scss'
 
 type Props = {
   current: number

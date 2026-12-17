@@ -1,6 +1,6 @@
+import { API_BASE } from '@/api/client'
+import { getSample, sampleFileUrl, STATIC_SAMPLES } from '@/api/samples'
 import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '@/types'
-import { API_BASE } from './client'
-import { getSample, sampleFileUrl, STATIC_SAMPLES } from './samples'
 
 export class ApiError extends Error {
   readonly status: number

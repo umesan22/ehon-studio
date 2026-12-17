@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
+import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
 import type { ProgressEvent, ProgressStage } from '@/types'
-import ProgressPanel from './ProgressPanel'
 
 function setGlobal(name: 'EventSource' | 'fetch', value: unknown): void {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, userEvent, within } from 'storybook/test'
 import { ApiError } from '@/api/books'
-import TitleEditor from './TitleEditor'
+import TitleEditor from '@/components/TitleEditor/TitleEditor'
 
 const meta = {
   title: '画面/TitleEditor',

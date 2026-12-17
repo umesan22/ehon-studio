@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/books'
-import TitleEditor from './TitleEditor'
+import TitleEditor from '@/components/TitleEditor/TitleEditor'
 
 const BUSY_MESSAGE = '作っている途中のページがあるので題名を変えられません'
 const FAILED_MESSAGE = '題名を保存できませんでした。サーバーの状態を確かめてください'

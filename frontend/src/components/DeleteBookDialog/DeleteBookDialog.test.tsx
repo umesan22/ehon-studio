@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/books'
-import DeleteBookDialog from './DeleteBookDialog'
+import DeleteBookDialog from '@/components/DeleteBookDialog/DeleteBookDialog'
 
 const BUSY_MESSAGE = '作っている途中のページがあるので削除できません'
 const FAILED_MESSAGE = '絵本を削除できませんでした。サーバーの状態を確かめてください'

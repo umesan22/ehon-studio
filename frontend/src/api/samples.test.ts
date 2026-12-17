@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { getSample, listSamples, sampleFileUrl } from '@/api/samples'
 import type { Book } from '@/types'
-import { getSample, listSamples, sampleFileUrl } from './samples'
 
 function sample(id: string): Book {
   return {
@@ -66,7 +66,7 @@ describe('samples', () => {
     vi.resetModules()
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json([sample('a')]))
     vi.stubGlobal('fetch', fetchMock)
-    const { bookFileUrl, getBook } = await import('./books')
+    const { bookFileUrl, getBook } = await import('@/api/books')
 
     expect((await getBook('a')).id).toBe('a')
     expect(fetchMock).toHaveBeenCalledWith('samples/index.json')

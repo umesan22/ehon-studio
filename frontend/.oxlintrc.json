@@ -6,7 +6,7 @@
     "react/only-export-components": ["warn", { "allowConstantExport": true }],
     "no-restricted-imports": [
       "error",
-      { "patterns": [{ "regex": "^\\.\\./", "message": "Import from another folder with @/ (src/), not ../" }] }
+      { "patterns": [{ "regex": "^\\.", "message": "Import with @/ (src/), not a relative path" }] }
     ]
   }
 }

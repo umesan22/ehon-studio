@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
-import FixReadingDialog from './FixReadingDialog'
+import FixReadingDialog from '@/components/FixReadingDialog/FixReadingDialog'
 
 function setFetch(value: unknown): void {
   Object.defineProperty(globalThis, 'fetch', { value, configurable: true, writable: true })

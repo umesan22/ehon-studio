@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '@/api/client'
-import App from './App'
+import App from '@/App'
 
 afterEach(() => {
   cleanup()
@@ -124,7 +124,7 @@ describe('App', () => {
     vi.resetModules()
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('[]', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const { default: StaticApp } = await import('./App')
+    const { default: StaticApp } = await import('@/App')
 
     render(
       <MemoryRouter>

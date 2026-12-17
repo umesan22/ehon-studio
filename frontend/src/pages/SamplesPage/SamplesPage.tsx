@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { listSamples, sampleFileUrl } from '@/api/samples'
 import type { Book } from '@/types'
-import styles from './SamplesPage.module.scss'
+import styles from '@/pages/SamplesPage/SamplesPage.module.scss'
 
 // The cover: the first page with its text, or without it.
 function cover(book: Book): string | null {

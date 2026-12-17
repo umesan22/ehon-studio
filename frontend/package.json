@@ -11,7 +11,7 @@
     "test": "vitest run",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "typegen": "hcm \"src/**/*.module.scss\" --arbitraryExtensions",
+    "typegen": "hcm \"src/**/*.module.scss\" --arbitraryExtensions --webpackResolveAlias \"{\\\"@\\\": \\\"src\\\"}\"",
     "typegen:watch": "npm run typegen -- --watch"
   },
   "dependencies": {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getAppDictionary, putAppDictionary } from '@/api/dictionary'
 import DictionaryEditor from '@/components/DictionaryEditor/DictionaryEditor'
 import type { DictionaryEntry } from '@/types'
-import styles from './DictionaryPage.module.scss'
+import styles from '@/pages/DictionaryPage/DictionaryPage.module.scss'
 
 function DictionaryPage() {
   const [entries, setEntries] = useState<DictionaryEntry[] | null>(null)

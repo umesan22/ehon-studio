@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { fn } from 'storybook/test'
-import PageNavigator from './PageNavigator'
+import PageNavigator from '@/components/PageNavigator/PageNavigator'
 
 const meta = {
   title: '画面/PageNavigator',

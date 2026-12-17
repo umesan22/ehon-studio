@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { entryError, trimEntry, upsertEntry } from '@/dictionary'
 import type { DictionaryEntry } from '@/types'
-import styles from './DictionaryEditor.module.scss'
+import styles from '@/components/DictionaryEditor/DictionaryEditor.module.scss'
 
 const SAVE_FAILED_MESSAGE = '保存できませんでした。サーバーの状態を確かめてください'
 

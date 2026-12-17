@@ -2,9 +2,9 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '@/api/client'
+import BookForm from '@/components/BookForm/BookForm'
 import NewBookPage from '@/pages/NewBookPage/NewBookPage'
 import type { CreateBookRequest } from '@/types'
-import BookForm from './BookForm'
 
 afterEach(() => {
   cleanup()

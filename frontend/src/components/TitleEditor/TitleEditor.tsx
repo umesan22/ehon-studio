@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { ApiError } from '@/api/books'
-import styles from './TitleEditor.module.scss'
+import styles from '@/components/TitleEditor/TitleEditor.module.scss'
 
 const BUSY_MESSAGE = '作っている途中のページがあるので題名を変えられません'
 const FAILED_MESSAGE = '題名を保存できませんでした。サーバーの状態を確かめてください'

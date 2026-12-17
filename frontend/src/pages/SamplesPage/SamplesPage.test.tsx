@@ -1,8 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import SamplesPage from '@/pages/SamplesPage/SamplesPage'
 import type { Book, Page } from '@/types'
-import SamplesPage from './SamplesPage'
 
 const PAGE: Page = {
   index: 1,

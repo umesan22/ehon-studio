@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import DictionaryEditor from '@/components/DictionaryEditor/DictionaryEditor'
 import type { DictionaryEntry } from '@/types'
-import DictionaryEditor from './DictionaryEditor'
 
 const ENTRIES: DictionaryEntry[] = [
   { surface: '子狐', kana: 'こぎつね', note: 'お話に出てくる動物' },

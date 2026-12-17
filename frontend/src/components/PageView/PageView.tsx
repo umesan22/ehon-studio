@@ -5,7 +5,7 @@ import FixReadingDialog from '@/components/FixReadingDialog/FixReadingDialog'
 import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
 import RegenerateMenu from '@/components/RegenerateMenu/RegenerateMenu'
 import type { Page, RegenerateTarget } from '@/types'
-import styles from './PageView.module.scss'
+import styles from '@/components/PageView/PageView.module.scss'
 
 const REGENERATE_FAILED_MESSAGE = '作り直せませんでした。サーバーの状態を確かめてください'
 const SAVE_FAILED_MESSAGE = '保存できませんでした。サーバーの状態を確かめてください'

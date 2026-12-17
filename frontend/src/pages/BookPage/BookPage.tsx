@@ -7,7 +7,7 @@ import PageView from '@/components/PageView/PageView'
 import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
 import TitleEditor from '@/components/TitleEditor/TitleEditor'
 import type { Book, PageStatus } from '@/types'
-import styles from './BookPage.module.scss'
+import styles from '@/pages/BookPage/BookPage.module.scss'
 
 export type BookPageState = {
   jobId: string

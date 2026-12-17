@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
-import RegenerateMenu from './RegenerateMenu'
+import RegenerateMenu from '@/components/RegenerateMenu/RegenerateMenu'
 
 const meta = {
   title: '画面/RegenerateMenu',

@@ -8,7 +8,7 @@ import DictionaryPage from '@/pages/DictionaryPage/DictionaryPage'
 import NewBookPage from '@/pages/NewBookPage/NewBookPage'
 import SamplesPage from '@/pages/SamplesPage/SamplesPage'
 import SetupPage from '@/pages/SetupPage/SetupPage'
-import styles from './App.module.scss'
+import styles from '@/App.module.scss'
 
 type ServerStatus = 'connected' | 'unreachable'
 

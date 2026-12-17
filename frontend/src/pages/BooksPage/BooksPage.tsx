@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { ApiError, bookFileUrl, deleteBook, listBooks } from '@/api/books'
 import DeleteBookDialog from '@/components/DeleteBookDialog/DeleteBookDialog'
 import type { BookSummary, BookSummaryStatus } from '@/types'
-import styles from './BooksPage.module.scss'
+import styles from '@/pages/BooksPage/BooksPage.module.scss'
 
 const STATUS_TEXT: Partial<Record<BookSummaryStatus, string>> = {
   making: '作っています',

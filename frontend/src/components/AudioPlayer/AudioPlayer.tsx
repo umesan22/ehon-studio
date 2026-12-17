@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import styles from './AudioPlayer.module.scss'
+import styles from '@/components/AudioPlayer/AudioPlayer.module.scss'
 
 type Props = {
   src: string

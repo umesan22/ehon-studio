@@ -1,5 +1,5 @@
 import type { RegenerateTarget } from '@/types'
-import styles from './RegenerateMenu.module.scss'
+import styles from '@/components/RegenerateMenu/RegenerateMenu.module.scss'
 
 type Props = {
   hasAudio: boolean

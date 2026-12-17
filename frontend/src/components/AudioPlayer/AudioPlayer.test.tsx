@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import AudioPlayer from './AudioPlayer'
+import AudioPlayer from '@/components/AudioPlayer/AudioPlayer'
 
 let play: ReturnType<typeof vi.fn<() => Promise<void>>>
 let pause: ReturnType<typeof vi.fn<() => void>>

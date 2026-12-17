@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import AudioPlayer from './AudioPlayer'
+import AudioPlayer from '@/components/AudioPlayer/AudioPlayer'
 
 function toneUrl(seconds: number, hz: number): string {
   const rate = 8000

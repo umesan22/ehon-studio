@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '@/api/client'
+import FixReadingDialog from '@/components/FixReadingDialog/FixReadingDialog'
 import type { DictionaryEntry } from '@/types'
-import FixReadingDialog from './FixReadingDialog'
 
 const DICTIONARY_URL = `${API_BASE}/books/b1/dictionary`
 
