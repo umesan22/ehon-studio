@@ -1,0 +1,15 @@
+{
+  "index": 4,
+  "text": "すいが はなを かきあつめて きつねの いえに もっていった。",
+  "reading": "すいが はなを かきあつめて きつねの いえに もって いった。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small white fox with a blue tail and a blue scarf walks through a sunny forest, carrying a bundle of soft flowers, the forest has tall trees and green grass, empty space at the bottom, no text, no letters",
+  "image": "page_004.png",
+  "image_with_text": "page_004_text.png",
+  "narration": true,
+  "audio": "page_004.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}

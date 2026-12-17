@@ -1,0 +1,15 @@
+{
+  "index": 2,
+  "text": "すいは あおい スカーフを つけて きつねの もりを あるきだした。",
+  "reading": "すいは あおい スカーフを つけて きつねの もりを あるき だした。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small white fox with a blue tail and a blue scarf is walking through a forest at morning time. the trees have soft green leaves and sunlight filters through the branches. the fox has big round ears and a small nose, empty space at the bottom, no text, no letters",
+  "image": "page_002.png",
+  "image_with_text": "page_002_text.png",
+  "narration": true,
+  "audio": "page_002.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}

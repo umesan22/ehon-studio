@@ -1,0 +1,15 @@
+{
+  "index": 4,
+  "text": "ぽこねこはあかいにくきゅうがふくらんだあしで、はなをつまむ。",
+  "reading": "ぽこ ねこは あかい にく きゅうが ふくらんだ あしで、はなを つまむ。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small red cat with a red scarf and red spots on its paws is gently picking up a birthday flower in a sunny forest path. The forest has green trees, soft sunlight, and a small stream in the background, empty space at the bottom, no text, no letters",
+  "image": "page_004.png",
+  "image_with_text": "page_004_text.png",
+  "narration": true,
+  "audio": "page_004.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}
