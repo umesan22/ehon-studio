@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npm run typegen && vite",
     "build": "npm run typegen && tsc -b && vite build",
+    "format": "oxfmt",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
     "storybook": "storybook dev -p 6006",
@@ -28,6 +29,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "happy-css-modules": "^5.0.2",
     "jsdom": "^31.2.0",
+    "oxfmt": "^0.83.0",
     "oxlint": "^1.94.0",
     "sass": "^1.109.0",
     "storybook": "^11.0.4",
