@@ -150,7 +150,7 @@ def test_write_page_does_not_count_spaces() -> None:
 
 
 def test_write_page_fails_after_two_unusable_outputs() -> None:
-    engine, llm = make_engine(["not json", page_json("あ" * 51)])
+    engine, llm = make_engine(["not json", page_json("あ" * 101)])
 
     with pytest.raises(StoryError, match="上限"):
         engine.write_page(make_book(), 1, None)
@@ -219,12 +219,32 @@ def test_write_page_for_0_to_2_uses_the_first_output_when_the_last_has_the_alpha
     assert len(llm.calls) == 2
 
 
-def test_write_page_for_0_to_2_uses_the_first_output_when_the_last_is_too_long() -> None:
+def test_write_page_for_0_to_2_uses_the_first_output_when_the_last_is_far_too_long() -> None:
+    engine, llm = make_engine([page_json("あめが ふった。"), page_json("ぽつぽつ" * 11)])
+
+    draft = engine.write_page(make_book("0-2"), 1, None)
+
+    assert draft.text == "あめが ふった。"
+    assert len(llm.calls) == 2
+
+
+def test_write_page_for_0_to_2_uses_the_first_output_within_the_limit() -> None:
     engine, llm = make_engine([page_json("あめが ふった。"), page_json("ぽつぽつ" * 6)])
 
     draft = engine.write_page(make_book("0-2"), 1, None)
 
     assert draft.text == "あめが ふった。"
+    assert len(llm.calls) == 2
+
+
+def test_write_page_for_0_to_2_uses_the_first_output_when_the_last_is_invalid() -> None:
+    first = "ぽつぽつ" * 6
+    engine, llm = make_engine([page_json(first), "not json"])
+
+    draft = engine.write_page(make_book("0-2"), 1, None)
+
+    assert count_chars(first) == 24
+    assert draft.text == first
     assert len(llm.calls) == 2
 
 
@@ -234,6 +254,62 @@ def test_write_page_for_0_to_2_fails_when_both_outputs_have_the_alphabet() -> No
     with pytest.raises(StoryError, match="本文にアルファベットがある。アルファベットは使わない"):
         engine.write_page(make_book("0-2"), 1, None)
     assert len(llm.calls) == 2
+
+
+def test_write_page_for_0_to_2_uses_the_retry_within_the_limit() -> None:
+    first = "ぽつぽつ" * 5 + "あ"
+    engine, llm = make_engine([page_json(first), page_json("ぽつぽつ あめが ふった。")])
+
+    draft = engine.write_page(make_book("0-2"), 1, None)
+
+    assert count_chars(first) == 21
+    assert draft.text == "ぽつぽつ あめが ふった。"
+    assert len(llm.calls) == 2
+    assert "本文が21文字あり、上限の20文字を超えている" in llm.calls[1].prompt
+
+
+@pytest.mark.parametrize(("first_chars", "last_chars"), [(21, 40), (40, 21)])
+def test_write_page_for_0_to_2_uses_the_last_output_over_the_limit(
+    first_chars: int, last_chars: int
+) -> None:
+    first, last = "ぽつぽつ" * 10, "ころころ" * 10
+    engine, llm = make_engine([page_json(first[:first_chars]), page_json(last[:last_chars])])
+
+    draft = engine.write_page(make_book("0-2"), 1, None)
+
+    assert draft.text == last[:last_chars]
+    assert len(llm.calls) == 2
+    assert f"本文が{first_chars}文字あり、上限の20文字を超えている" in llm.calls[1].prompt
+
+
+def test_write_page_for_0_to_2_fails_when_both_outputs_are_over_twice_the_limit() -> None:
+    engine, llm = make_engine([page_json("ぽ" * 41), page_json("こ" * 50)])
+
+    with pytest.raises(StoryError, match="本文が50文字あり、上限の20文字を超えている"):
+        engine.write_page(make_book("0-2"), 1, None)
+    assert len(llm.calls) == 2
+    assert "本文が41文字あり、上限の20文字を超えている" in llm.calls[1].prompt
+
+
+def test_write_page_for_0_to_2_gives_the_limit_before_a_missing_repeated_word() -> None:
+    first = "あめが ふって かさを さして おさんぽに いったよ。"
+    engine, llm = make_engine([page_json(first), page_json("ぽつぽつ あめ。")])
+
+    engine.write_page(make_book("0-2"), 1, None)
+
+    retry = llm.calls[1].prompt
+    assert f"本文が{count_chars(first)}文字あり、上限の20文字を超えている" in retry
+    assert "擬音やくり返しの語がない" not in retry
+
+
+def test_write_page_for_6_to_8_uses_the_last_output_over_the_limit() -> None:
+    engine, llm = make_engine([page_json("あ" * 150), page_json("い" * 200)])
+
+    draft = engine.write_page(make_book("6-8"), 1, None)
+
+    assert draft.text == "い" * 200
+    assert len(llm.calls) == 2
+    assert "本文が150文字あり、上限の100文字を超えている" in llm.calls[1].prompt
 
 
 def test_write_page_for_3_to_5_does_not_need_a_repeated_word() -> None:

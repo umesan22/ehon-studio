@@ -14,6 +14,7 @@ from ehon.pipeline.page import (
     kana_too_long_warning,
     page_seed,
     regenerate_page,
+    too_long_warning,
 )
 from ehon.pipeline.progress import ProgressEvent, ProgressTracker, stage_shares
 from ehon.schemas import AgeRange, ArtStyle, Aspect, Book
@@ -573,6 +574,59 @@ def test_kana_page_within_the_limit_gets_no_warning(tmp_path: Path) -> None:
         "にわとりと はとを みました。おおよろこびでした。"
     )
     assert page.warnings == []
+
+
+def test_page_for_0_to_2_longer_than_the_limit_is_done_with_a_warning(tmp_path: Path) -> None:
+    # 22 characters. The limit of 0 to 2 years is 20.
+    text = "ぽつぽつ ざあざあ あめが いっぱい ふって きたよ。"
+
+    store, book_id = make_text_page(tmp_path, text, "0-2")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert page.status == "done"
+    assert page.failed_stage is None
+    assert page.image_with_text is not None
+    assert page.audio is not None
+    assert page.text == text
+    assert page.warnings == ["かなにすると本文が22文字あり、上限の20文字を超えています"]
+
+
+def test_page_for_0_to_2_within_the_limit_gets_no_warning(tmp_path: Path) -> None:
+    store, book_id = make_text_page(tmp_path, "ぽつぽつ あめが ふった。", "0-2")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    assert saved.pages[0].warnings == []
+
+
+def test_page_for_6_to_8_longer_than_the_limit_is_done_with_a_warning(tmp_path: Path) -> None:
+    # 104 characters. The limit of 6 to 8 years is 100.
+    text = "まるは もりを あるきました。" * 8
+
+    store, book_id = make_text_page(tmp_path, text, "6-8")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert page.status == "done"
+    assert page.failed_stage is None
+    assert page.image_with_text is not None
+    assert page.audio is not None
+    assert page.text == text
+    assert page.warnings == [too_long_warning(104, 100)]
+    assert page.warnings == ["本文が104文字あり、上限の100文字を超えています"]
+
+
+def test_page_for_6_to_8_within_the_limit_gets_no_warning(tmp_path: Path) -> None:
+    text = "まるは もりを あるきました。" * 7
+
+    store, book_id = make_text_page(tmp_path, text, "6-8")
+
+    saved = store.get(book_id)
+    assert saved is not None
+    assert saved.pages[0].warnings == []
 
 
 class FailingStoryEngine(FakeStoryEngine):
