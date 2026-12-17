@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import type { Book, Page } from '../../types'
-import BookPage from './BookPage'
+import BookPage from '@/pages/BookPage/BookPage'
+import type { Book, Page } from '@/types'
 
 function setFetch(value: unknown): void {
   Object.defineProperty(globalThis, 'fetch', { value, configurable: true, writable: true })
@@ -90,7 +90,9 @@ export const Done: Story = {
 
 export const Making: Story = {
   name: '作っている途中のページがある',
-  beforeEach: fakeServer(book([page(1), page(2, { text: '', status: 'running' }), page(3, { text: '', status: 'pending' })])),
+  beforeEach: fakeServer(
+    book([page(1), page(2, { text: '', status: 'running' }), page(3, { text: '', status: 'pending' })]),
+  ),
 }
 
 export const DeleteFails: Story = {

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { ApiError } from '../../api/books'
-import DeleteBookDialog from './DeleteBookDialog'
+import { ApiError } from '@/api/books'
+import DeleteBookDialog from '@/components/DeleteBookDialog/DeleteBookDialog'
 
 const BUSY_MESSAGE = '作っている途中のページがあるので削除できません'
 const FAILED_MESSAGE = '絵本を削除できませんでした。サーバーの状態を確かめてください'
@@ -39,7 +39,8 @@ describe('DeleteBookDialog', () => {
 
     const dialog = screen.getByRole('dialog', { name: '絵本を削除しますか？' })
     expect(dialog.getAttribute('aria-describedby')).toBe(
-      screen.getByText('『コンと どんぐり』を削除します。絵、文字、読み上げのファイルもすべて消え、元に戻せません。').id,
+      screen.getByText('『コンと どんぐり』を削除します。絵、文字、読み上げのファイルもすべて消え、元に戻せません。')
+        .id,
     )
     expect(document.activeElement).toBe(button('やめる'))
   })

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { ApiError, bookPdfUrl, deleteBook, editBookTitle, getBook } from '../../api/books'
-import DeleteBookDialog from '../../components/DeleteBookDialog/DeleteBookDialog'
-import PageNavigator from '../../components/PageNavigator/PageNavigator'
-import PageView from '../../components/PageView/PageView'
-import ProgressPanel from '../../components/ProgressPanel/ProgressPanel'
-import TitleEditor from '../../components/TitleEditor/TitleEditor'
-import type { Book, PageStatus } from '../../types'
-import styles from './BookPage.module.scss'
+import { ApiError, bookPdfUrl, deleteBook, editBookTitle, getBook } from '@/api/books'
+import DeleteBookDialog from '@/components/DeleteBookDialog/DeleteBookDialog'
+import PageNavigator from '@/components/PageNavigator/PageNavigator'
+import PageView from '@/components/PageView/PageView'
+import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
+import TitleEditor from '@/components/TitleEditor/TitleEditor'
+import type { Book, PageStatus } from '@/types'
+import styles from '@/pages/BookPage/BookPage.module.scss'
 
 export type BookPageState = {
   jobId: string
@@ -175,7 +175,11 @@ function BookPage({ readOnly = false }: Props) {
         )}
       </div>
       {confirmingDelete && (
-        <DeleteBookDialog title={title} onDelete={() => handleDelete(book.id)} onClose={() => setConfirmingDelete(false)} />
+        <DeleteBookDialog
+          title={title}
+          onDelete={() => handleDelete(book.id)}
+          onClose={() => setConfirmingDelete(false)}
+        />
       )}
     </section>
   )

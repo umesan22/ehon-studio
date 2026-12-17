@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ApiError } from '../../api/books'
-import styles from './DeleteBookDialog.module.scss'
+import { ApiError } from '@/api/books'
+import styles from '@/components/DeleteBookDialog/DeleteBookDialog.module.scss'
 
 const BUSY_MESSAGE = '作っている途中のページがあるので削除できません'
 const FAILED_MESSAGE = '絵本を削除できませんでした。サーバーの状態を確かめてください'

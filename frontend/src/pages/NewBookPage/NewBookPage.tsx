@@ -1,9 +1,9 @@
 import { useNavigate } from 'react-router'
-import { createBook, deleteBook, generateBook } from '../../api/books'
-import BookForm from '../../components/BookForm/BookForm'
-import type { CreateBookRequest } from '../../types'
-import type { BookPageState } from '../BookPage/BookPage'
-import styles from './NewBookPage.module.scss'
+import { createBook, deleteBook, generateBook } from '@/api/books'
+import BookForm from '@/components/BookForm/BookForm'
+import type { BookPageState } from '@/pages/BookPage/BookPage'
+import type { CreateBookRequest } from '@/types'
+import styles from '@/pages/NewBookPage/NewBookPage.module.scss'
 
 function NewBookPage() {
   const navigate = useNavigate()

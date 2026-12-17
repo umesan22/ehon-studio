@@ -1,4 +1,4 @@
-import type { DictionaryEntry } from './types'
+import type { DictionaryEntry } from '@/types'
 
 export const SURFACE_MESSAGE = '表記を入力してください'
 export const KANA_MESSAGE = '読みはひらがなかカタカナで入力してください'

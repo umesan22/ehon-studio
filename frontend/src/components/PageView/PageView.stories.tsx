@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
-import type { Page, ProgressEvent } from '../../types'
-import PageView from './PageView'
+import PageView from '@/components/PageView/PageView'
+import type { Page, ProgressEvent } from '@/types'
 
 function setGlobal(name: 'EventSource' | 'fetch', value: unknown): void {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { regeneratePage } from '../../api/books'
-import { useJobEvents } from '../../hooks/useJobEvents'
-import type { RegenerateTarget } from '../../types'
+import { regeneratePage } from '@/api/books'
+import { useJobEvents } from '@/hooks/useJobEvents'
+import type { RegenerateTarget } from '@/types'
 
 const FAILED_STAGE_NAMES: Record<string, string> = {
   plan: '主人公作り',
@@ -91,11 +91,7 @@ function ProgressPanel({ bookId, pageIndex, jobId, onDone, onFailed, retryTarget
       <p>
         {label} {percent}%
       </p>
-      {loading ? (
-        <progress aria-label={label} max={100} />
-      ) : (
-        <progress aria-label={label} max={100} value={percent} />
-      )}
+      {loading ? <progress aria-label={label} max={100} /> : <progress aria-label={label} max={100} value={percent} />}
     </section>
   )
 }

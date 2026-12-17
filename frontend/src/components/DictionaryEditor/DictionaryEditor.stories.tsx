@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
-import type { DictionaryEntry } from '../../types'
-import DictionaryEditor from './DictionaryEditor'
+import DictionaryEditor from '@/components/DictionaryEditor/DictionaryEditor'
+import type { DictionaryEntry } from '@/types'
 
 const ENTRIES: DictionaryEntry[] = [
   { surface: '子狐', kana: 'こぎつね', note: 'お話に出てくる動物' },

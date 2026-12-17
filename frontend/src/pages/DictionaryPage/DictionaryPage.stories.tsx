@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { DictionaryEntry } from '../../types'
-import DictionaryPage from './DictionaryPage'
+import DictionaryPage from '@/pages/DictionaryPage/DictionaryPage'
+import type { DictionaryEntry } from '@/types'
 
 function setFetch(value: unknown): void {
   Object.defineProperty(globalThis, 'fetch', { value, configurable: true, writable: true })

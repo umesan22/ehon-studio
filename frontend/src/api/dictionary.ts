@@ -1,5 +1,5 @@
-import type { DictionaryEntry } from '../types'
-import { API_BASE } from './client'
+import { API_BASE } from '@/api/client'
+import type { DictionaryEntry } from '@/types'
 
 async function getEntries(path: string): Promise<DictionaryEntry[]> {
   const response = await fetch(`${API_BASE}${path}`)

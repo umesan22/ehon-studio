@@ -92,9 +92,9 @@ describe('waitForHealth', () => {
     const controller = new AbortController()
     controller.abort(new Error('server exited'))
 
-    await expect(
-      waitForHealth('http://127.0.0.1:1234', { fetch: fetchFn, signal: controller.signal }),
-    ).rejects.toThrow('server exited')
+    await expect(waitForHealth('http://127.0.0.1:1234', { fetch: fetchFn, signal: controller.signal })).rejects.toThrow(
+      'server exited',
+    )
   })
 })
 

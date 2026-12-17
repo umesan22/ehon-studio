@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from '../../api/client'
-import type { DictionaryEntry } from '../../types'
-import DictionaryPage from './DictionaryPage'
+import { API_BASE } from '@/api/client'
+import DictionaryPage from '@/pages/DictionaryPage/DictionaryPage'
+import type { DictionaryEntry } from '@/types'
 
 const DICTIONARY_URL = `${API_BASE}/dictionary`
 

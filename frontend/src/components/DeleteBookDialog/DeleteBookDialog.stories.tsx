@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, userEvent, within } from 'storybook/test'
-import { ApiError } from '../../api/books'
-import DeleteBookDialog from './DeleteBookDialog'
+import { ApiError } from '@/api/books'
+import DeleteBookDialog from '@/components/DeleteBookDialog/DeleteBookDialog'
 
 const meta = {
   title: '画面/DeleteBookDialog',

@@ -1,16 +1,17 @@
 {
   "name": "frontend",
-  "private": true,
   "version": "0.0.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "npm run typegen && vite",
     "build": "npm run typegen && tsc -b && vite build",
-    "lint": "oxlint --deny-warnings",
+    "format": "oxfmt",
+    "lint": "oxfmt --check && oxlint --deny-warnings",
     "test": "vitest run",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",
-    "typegen": "hcm \"src/**/*.module.scss\" --arbitraryExtensions",
+    "typegen": "hcm \"src/**/*.module.scss\" --arbitraryExtensions --webpackResolveAlias \"{\\\"@\\\": \\\"src\\\"}\"",
     "typegen:watch": "npm run typegen -- --watch"
   },
   "dependencies": {
@@ -28,6 +29,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "happy-css-modules": "^5.0.2",
     "jsdom": "^31.2.0",
+    "oxfmt": "^0.83.0",
     "oxlint": "^1.94.0",
     "sass": "^1.109.0",
     "storybook": "^11.0.4",

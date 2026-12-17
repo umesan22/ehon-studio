@@ -203,9 +203,7 @@ export function dataDir(userData: string): string {
 }
 
 export function venvPython(userData: string, os: NodeJS.Platform = process.platform): string {
-  return os === 'win32'
-    ? join(venvDir(userData), 'Scripts', 'python.exe')
-    : join(venvDir(userData), 'bin', 'python')
+  return os === 'win32' ? join(venvDir(userData), 'Scripts', 'python.exe') : join(venvDir(userData), 'bin', 'python')
 }
 
 /**
@@ -247,9 +245,7 @@ export function pythonCommands(
   torchVersion: string,
   os: NodeJS.Platform = process.platform,
 ): Command[] {
-  const commands: Command[] = [
-    { command: paths.uv, args: ['sync', '--frozen', '--no-dev', '--group', 'models'] },
-  ]
+  const commands: Command[] = [{ command: paths.uv, args: ['sync', '--frozen', '--no-dev', '--group', 'models'] }]
   if (variant === 'cuda') {
     // uv picks the CUDA build that matches the installed NVIDIA driver.
     commands.push({
@@ -490,7 +486,13 @@ export class SetupRunner {
     this.definitions = definitions
     this.onChange = options.onChange ?? (() => undefined)
     this.current = {
-      steps: definitions.map((d) => ({ id: d.id, label: STEP_LABELS[d.id], status: 'pending', percent: null, message: '' })),
+      steps: definitions.map((d) => ({
+        id: d.id,
+        label: STEP_LABELS[d.id],
+        status: 'pending',
+        percent: null,
+        message: '',
+      })),
       warnings: [],
       error: null,
       logFile: options.logFile ?? null,

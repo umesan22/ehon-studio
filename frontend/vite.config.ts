@@ -118,6 +118,8 @@ export default defineConfig(({ mode }) => {
     plugins: [react(), ...(staticMode ? [staticSamples()] : [])],
     // GitHub Pages serves the page under /<repository>/: relative addresses work at any path.
     base: staticMode ? './' : '/',
+    // `@/` is src/, as in tsconfig.app.json. Vitest and Storybook read this file too.
+    resolve: { alias: { '@': resolve(import.meta.dirname, 'src') } },
     build: {
       // The licenses of the dependencies in the bundle. The desktop app puts this file in
       // Resources/licenses/ (desktop/electron-builder.yml, docs/licenses.md).

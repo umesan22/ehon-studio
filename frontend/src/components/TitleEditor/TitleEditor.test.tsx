@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError } from '../../api/books'
-import TitleEditor from './TitleEditor'
+import { ApiError } from '@/api/books'
+import TitleEditor from '@/components/TitleEditor/TitleEditor'
 
 const BUSY_MESSAGE = '作っている途中のページがあるので題名を変えられません'
 const FAILED_MESSAGE = '題名を保存できませんでした。サーバーの状態を確かめてください'
@@ -184,7 +184,9 @@ describe('TitleEditor', () => {
     ['500', new ApiError('PATCH /books/b1 failed: 500', 500), FAILED_MESSAGE],
     ['no server', new TypeError('Failed to fetch'), FAILED_MESSAGE],
   ])('stays open and tells why on %s, then can try again', async (_name, failure, message) => {
-    const { onSave } = renderEditor({ onSave: vi.fn<(title: string) => Promise<void>>().mockRejectedValueOnce(failure) })
+    const { onSave } = renderEditor({
+      onSave: vi.fn<(title: string) => Promise<void>>().mockRejectedValueOnce(failure),
+    })
     fireEvent.click(button('題名を変える'))
     type('あめの ひの コン')
 

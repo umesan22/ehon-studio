@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import App from './App'
-import { API_BASE } from './api/client'
+import { API_BASE } from '@/api/client'
+import App from '@/App'
 
 afterEach(() => {
   cleanup()
@@ -13,9 +13,9 @@ afterEach(() => {
 
 describe('App', () => {
   it('shows connected when /health succeeds', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ status: 'ok', version: '0.1.0' }), { status: 200 }),
-    )
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(JSON.stringify({ status: 'ok', version: '0.1.0' }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
     render(
@@ -88,11 +88,11 @@ describe('App', () => {
     )
 
     const menu = screen.getByRole('navigation', { name: 'メニュー' })
-    expect(within(menu).getAllByRole('link').map((link) => link.textContent)).toEqual([
-      '新しい絵本',
-      '作った絵本',
-      '読み方辞書',
-    ])
+    expect(
+      within(menu)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['新しい絵本', '作った絵本', '読み方辞書'])
     fireEvent.click(within(menu).getByRole('link', { name: '作った絵本' }))
 
     expect(await screen.findByRole('heading', { name: '作った絵本' })).toBeDefined()
@@ -124,7 +124,7 @@ describe('App', () => {
     vi.resetModules()
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response('[]', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const { default: StaticApp } = await import('./App')
+    const { default: StaticApp } = await import('@/App')
 
     render(
       <MemoryRouter>

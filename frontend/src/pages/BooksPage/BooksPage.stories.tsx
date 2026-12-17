@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { MemoryRouter } from 'react-router'
-import type { BookSummary } from '../../types'
-import BooksPage from './BooksPage'
+import BooksPage from '@/pages/BooksPage/BooksPage'
+import type { BookSummary } from '@/types'
 
 function setFetch(value: unknown): void {
   Object.defineProperty(globalThis, 'fetch', { value, configurable: true, writable: true })

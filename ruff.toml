@@ -10,6 +10,10 @@ force-exclude = true
 
 [lint]
 # ANN enforces type annotations on every function's arguments and return value (AGENTS.md).
-select = ["E", "F", "W", "I", "UP", "B", "ANN"]
+# TID252 with ban-relative-imports below: every import is absolute (from ehon...).
+select = ["E", "F", "W", "I", "UP", "B", "ANN", "TID252"]
 # Any is allowed.
 ignore = ["ANN401"]
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"

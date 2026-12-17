@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from '../../api/client'
-import type { Book, Page, ProgressEvent } from '../../types'
-import BookPage from './BookPage'
-import NewBookPage from '../NewBookPage/NewBookPage'
+import { API_BASE } from '@/api/client'
+import BookPage from '@/pages/BookPage/BookPage'
+import NewBookPage from '@/pages/NewBookPage/NewBookPage'
+import type { Book, Page, ProgressEvent } from '@/types'
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []
@@ -85,10 +85,7 @@ function renderBookPage(state?: unknown): void {
   render(
     <MemoryRouter initialEntries={[{ pathname: '/books/b1', state }]}>
       <Routes>
-        <Route
-          path="/books/:id"
-          element={<BookPage />}
-        />
+        <Route path="/books/:id" element={<BookPage />} />
         <Route path="/books" element={<p>books screen</p>} />
       </Routes>
     </MemoryRouter>,
@@ -189,7 +186,10 @@ describe('BookPage', () => {
   })
 
   it('keeps following the job of the book while another page is shown', async () => {
-    const pages = [{ ...PENDING_PAGE, index: 1 }, { ...PENDING_PAGE, index: 2 }]
+    const pages = [
+      { ...PENDING_PAGE, index: 1 },
+      { ...PENDING_PAGE, index: 2 },
+    ]
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
     renderBookPage({ jobId: 'j1' })
     await screen.findByText('1 / 2')
@@ -211,22 +211,19 @@ describe('BookPage', () => {
     expect(screen.queryByText('すべてのページができると PDF にできます')).toBeNull()
   })
 
-  it.each(['pending', 'running', 'failed'] as const)(
-    'cannot download the PDF while a page is %s',
-    async (status) => {
-      const pages = [DONE_PAGE, { ...PENDING_PAGE, index: 2, status }]
-      vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
-      renderBookPage()
-      await screen.findByText('1 / 2')
+  it.each(['pending', 'running', 'failed'] as const)('cannot download the PDF while a page is %s', async (status) => {
+    const pages = [DONE_PAGE, { ...PENDING_PAGE, index: 2, status }]
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
+    renderBookPage()
+    await screen.findByText('1 / 2')
 
-      expect(screen.queryByRole('link', { name: 'PDF で絵本をダウンロード' })).toBeNull()
-      const download = button('PDF で絵本をダウンロード')
-      expect(download.disabled).toBe(true)
-      expect(download.getAttribute('aria-describedby')).toBe(
-        screen.getByText('すべてのページができると PDF にできます').id,
-      )
-    },
-  )
+    expect(screen.queryByRole('link', { name: 'PDF で絵本をダウンロード' })).toBeNull()
+    const download = button('PDF で絵本をダウンロード')
+    expect(download.disabled).toBe(true)
+    expect(download.getAttribute('aria-describedby')).toBe(
+      screen.getByText('すべてのページができると PDF にできます').id,
+    )
+  })
 
   it('cannot download the PDF while a page is made again', async () => {
     const pages = [DONE_PAGE, { ...DONE_PAGE, index: 2 }]
@@ -425,7 +422,9 @@ describe('BookPage', () => {
       )
       vi.stubGlobal('fetch', fetchMock)
       renderBookPage()
-      expect((await screen.findByRole('button', { name: 'この絵本を削除' }) as HTMLButtonElement).disabled).toBe(false)
+      expect(((await screen.findByRole('button', { name: 'この絵本を削除' })) as HTMLButtonElement).disabled).toBe(
+        false,
+      )
 
       fireEvent.click(button('絵を作り直す'))
       await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
@@ -630,7 +629,11 @@ describe('BookPage', () => {
     })
 
     it.each([
-      ['409', () => json({ detail: 'book is being generated' }, 409), '作っている途中のページがあるので題名を変えられません'],
+      [
+        '409',
+        () => json({ detail: 'book is being generated' }, 409),
+        '作っている途中のページがあるので題名を変えられません',
+      ],
       ['500', () => json({}, 500), '題名を保存できませんでした。サーバーの状態を確かめてください'],
     ])('stays open and tells why on %s, then can try again', async (_name, failure, message) => {
       const fetchMock = titleServer([failure, saved])
@@ -665,7 +668,7 @@ describe('BookPage', () => {
       )
       vi.stubGlobal('fetch', fetchMock)
       renderBookPage()
-      expect((await screen.findByRole('button', { name: '題名を変える' }) as HTMLButtonElement).disabled).toBe(false)
+      expect(((await screen.findByRole('button', { name: '題名を変える' })) as HTMLButtonElement).disabled).toBe(false)
 
       fireEvent.click(button('絵を作り直す'))
       await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))

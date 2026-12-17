@@ -1,6 +1,6 @@
-import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
-import { API_BASE } from './client'
-import { getSample, sampleFileUrl, STATIC_SAMPLES } from './samples'
+import { API_BASE } from '@/api/client'
+import { getSample, sampleFileUrl, STATIC_SAMPLES } from '@/api/samples'
+import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '@/types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -100,14 +100,11 @@ export async function regeneratePage(
   pageIndex: number,
   target: RegenerateTarget,
 ): Promise<JobResponse> {
-  const response = await fetch(
-    `${API_BASE}/books/${encodeURIComponent(bookId)}/pages/${pageIndex}/regenerate`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ target }),
-    },
-  )
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/pages/${pageIndex}/regenerate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ target }),
+  })
   if (!response.ok) {
     throw new Error(`POST /books/${bookId}/pages/${pageIndex}/regenerate failed: ${response.status}`)
   }

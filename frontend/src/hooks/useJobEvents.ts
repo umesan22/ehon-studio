@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { API_BASE } from '../api/client'
-import type { ProgressEvent } from '../types'
+import { API_BASE } from '@/api/client'
+import type { ProgressEvent } from '@/types'
 
 type Received = {
   jobId: string

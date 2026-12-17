@@ -19,8 +19,7 @@
   --radius: 12px;
   --radius-card: 18px;
   --shadow: 0 6px 20px rgb(94 67 34 / 0.08);
-  --font-ui: 'Hiragino Maru Gothic ProN', 'Zen Maru Gothic', 'M PLUS Rounded 1c', 'Yu Gothic UI', system-ui,
-    sans-serif;
+  --font-ui: 'Hiragino Maru Gothic ProN', 'Zen Maru Gothic', 'M PLUS Rounded 1c', 'Yu Gothic UI', system-ui, sans-serif;
 
   color-scheme: light;
   accent-color: var(--accent);
@@ -172,8 +171,8 @@ progress {
   }
 
   &:indeterminate {
-    --progress-bar-animation: progress-bar-indeterminate var(--progress-bar-indeterminate-animation-duration)
-      infinite linear;
+    --progress-bar-animation: progress-bar-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite
+      linear;
   }
 
   &::-webkit-progress-bar {

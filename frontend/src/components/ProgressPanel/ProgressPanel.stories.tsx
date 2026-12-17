@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { fn } from 'storybook/test'
-import type { ProgressEvent, ProgressStage } from '../../types'
-import ProgressPanel from './ProgressPanel'
+import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
+import type { ProgressEvent, ProgressStage } from '@/types'
 
 function setGlobal(name: 'EventSource' | 'fetch', value: unknown): void {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true })
@@ -101,7 +101,10 @@ export const DrawingImage: Story = {
 
 export const LoadingModel: Story = {
   name: 'モデルを準備している',
-  beforeEach: fakeServer({ job: [event('reading', READING, 15, 100), event('loading', '絵のモデルを準備しています', 15)] }, 0),
+  beforeEach: fakeServer(
+    { job: [event('reading', READING, 15, 100), event('loading', '絵のモデルを準備しています', 15)] },
+    0,
+  ),
 }
 
 export const FailedThenRetry: Story = {

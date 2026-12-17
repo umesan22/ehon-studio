@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { SetupBridge, SetupState, SetupStepStatus } from '../../types'
-import SetupPage from './SetupPage'
+import SetupPage from '@/pages/SetupPage/SetupPage'
+import type { SetupBridge, SetupState, SetupStepStatus } from '@/types'
 
 afterEach(() => {
   cleanup()

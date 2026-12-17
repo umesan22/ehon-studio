@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { SetupBridge, SetupState, SetupStepStatus } from '../../types'
-import styles from './SetupPage.module.scss'
+import type { SetupBridge, SetupState, SetupStepStatus } from '@/types'
+import styles from '@/pages/SetupPage/SetupPage.module.scss'
 
 const STATUS_TEXT: Record<SetupStepStatus, string> = {
   pending: '待機中',

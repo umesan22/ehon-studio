@@ -1,9 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, HashRouter } from 'react-router'
-import App from './App'
-import { STATIC_SAMPLES } from './api/samples'
-import './styles/global.scss'
+import { STATIC_SAMPLES } from '@/api/samples'
+import App from '@/App'
+import '@/styles/global.scss'
 
 // A static host has only index.html: the address after # keeps a reload on the same book.
 const Router = STATIC_SAMPLES ? HashRouter : BrowserRouter

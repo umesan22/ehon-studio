@@ -65,7 +65,12 @@ function sse(events: unknown[]): Response {
 }
 
 function download(percent: number): unknown {
-  return { stage: 'download', label: 'モデルをダウンロードしています', stage_percent: percent, overall_percent: percent }
+  return {
+    stage: 'download',
+    label: 'モデルをダウンロードしています',
+    stage_percent: percent,
+    overall_percent: percent,
+  }
 }
 
 const DONE = { stage: 'done', label: 'できあがりました', stage_percent: 100, overall_percent: 100 }
@@ -110,9 +115,9 @@ describe('torchVariant', () => {
   it('picks CUDA only on Windows with an NVIDIA GPU', () => {
     const nvidia = { vendor: 'nvidia', name: 'RTX 4070', vramGb: 12 } as const
     expect(torchVariant(machine({ platform: 'win32', arch: 'x64', gpu: nvidia }))).toBe('cuda')
-    expect(torchVariant(machine({ platform: 'win32', arch: 'x64', gpu: { vendor: 'none', name: null, vramGb: null } }))).toBe(
-      'default',
-    )
+    expect(
+      torchVariant(machine({ platform: 'win32', arch: 'x64', gpu: { vendor: 'none', name: null, vramGb: null } })),
+    ).toBe('default')
     expect(torchVariant(machine({ platform: 'linux', arch: 'x64', gpu: nvidia }))).toBe('default')
     expect(torchVariant(machine())).toBe('default')
   })
@@ -156,7 +161,12 @@ describe('detectGpu', () => {
 })
 
 describe('the Python environment', () => {
-  const paths: SetupPaths = { userData: '/ud', backendDir: '/app/backend', uv: '/app/uv', logFile: '/ud/logs/setup.log' }
+  const paths: SetupPaths = {
+    userData: '/ud',
+    backendDir: '/app/backend',
+    uv: '/app/uv',
+    logFile: '/ud/logs/setup.log',
+  }
 
   it('reads the torch version from uv.lock', () => {
     expect(lockedTorchVersion(LOCK)).toBe('2.15.0')
@@ -259,10 +269,15 @@ describe('downloadModel', () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(json({ job_id: 'job1' }, 202))
       .mockResolvedValueOnce(
-        sse([download(10), { stage: 'failed', label: 'うまく作れませんでした', stage_percent: 0, message: 'network down' }]),
+        sse([
+          download(10),
+          { stage: 'failed', label: 'うまく作れませんでした', stage_percent: 0, message: 'network down' },
+        ]),
       )
 
-    await expect(downloadModel('http://x', 'story', () => undefined, { fetch: fetchFn })).rejects.toThrow('network down')
+    await expect(downloadModel('http://x', 'story', () => undefined, { fetch: fetchFn })).rejects.toThrow(
+      'network down',
+    )
   })
 
   it('fails when the events stop before the job finishes', async () => {
@@ -457,9 +472,10 @@ describe('FirstRunSetup', () => {
     })
   }
 
-  function setup(
-    overrides: { machine?: MachineInfo; fetch?: typeof fetch; runCommand?: RunCommand } = {},
-  ): { setup: FirstRunSetup; startServer: ReturnType<typeof vi.fn<SetupDeps['startServer']>> } {
+  function setup(overrides: { machine?: MachineInfo; fetch?: typeof fetch; runCommand?: RunCommand } = {}): {
+    setup: FirstRunSetup
+    startServer: ReturnType<typeof vi.fn<SetupDeps['startServer']>>
+  } {
     const startServer = vi.fn<SetupDeps['startServer']>(async () => fakeServer())
     return {
       setup: new FirstRunSetup({
@@ -517,7 +533,9 @@ describe('FirstRunSetup', () => {
 
     expect(await s.runner.run()).toBe(true)
 
-    expect(s.runner.state.warnings).toEqual(['空き容量が 25.0GB です。足りなくなると、ダウンロードが途中で止まります。'])
+    expect(s.runner.state.warnings).toEqual([
+      '空き容量が 25.0GB です。足りなくなると、ダウンロードが途中で止まります。',
+    ])
     expect(await isSetupDone(userData)).toBe(true)
   })
 

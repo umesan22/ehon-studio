@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from '../../api/client'
-import type { ProgressEvent } from '../../types'
-import ProgressPanel from './ProgressPanel'
+import { API_BASE } from '@/api/client'
+import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
+import type { ProgressEvent } from '@/types'
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []
@@ -183,19 +183,22 @@ describe('ProgressPanel', () => {
     expect(onDone).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['image', 'text', 'audio'] as const)('regenerates %s on もう一度 when retryTarget is given', async (target) => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jobResponse('j2'))
-    vi.stubGlobal('fetch', fetchMock)
-    render(<ProgressPanel bookId="b1" pageIndex={1} jobId="j1" onDone={vi.fn<() => void>()} retryTarget={target} />)
-    lastSource().emit({ stage: 'failed', label: 'うまく作れませんでした', message: 'tts: boom' })
+  it.each(['image', 'text', 'audio'] as const)(
+    'regenerates %s on もう一度 when retryTarget is given',
+    async (target) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jobResponse('j2'))
+      vi.stubGlobal('fetch', fetchMock)
+      render(<ProgressPanel bookId="b1" pageIndex={1} jobId="j1" onDone={vi.fn<() => void>()} retryTarget={target} />)
+      lastSource().emit({ stage: 'failed', label: 'うまく作れませんでした', message: 'tts: boom' })
 
-    fireEvent.click(retryButton())
+      fireEvent.click(retryButton())
 
-    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j2/events`))
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe(`${API_BASE}/books/b1/pages/1/regenerate`)
-    expect(JSON.parse(init?.body as string)).toEqual({ target })
-  })
+      await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j2/events`))
+      const [url, init] = fetchMock.mock.calls[0]
+      expect(url).toBe(`${API_BASE}/books/b1/pages/1/regenerate`)
+      expect(JSON.parse(init?.body as string)).toEqual({ target })
+    },
+  )
 
   it('regenerates all on もう一度 without retryTarget', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jobResponse('j2'))
