@@ -1,0 +1,15 @@
+{
+  "index": 5,
+  "text": "みんなが「ぽこねこだよ」とさけんで、えがおでかえる。",
+  "reading": "みんなが「ぽこ ねこだよ」と さけんで、えがおで かえる。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small red cat with a red scarf and red spots on its paws stands in a sunny forest clearing, surrounded by children and other animals waving and smiling, the sky is bright and clear, empty space at the bottom, no text, no letters",
+  "image": "page_005.png",
+  "image_with_text": "page_005_text.png",
+  "narration": true,
+  "audio": "page_005.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}

@@ -21,7 +21,12 @@ function isMaking(status: PageStatus): boolean {
   return status === 'pending' || status === 'running'
 }
 
-function BookPage() {
+type Props = {
+  // The sample books on GitHub Pages: only reading and listening.
+  readOnly?: boolean
+}
+
+function BookPage({ readOnly = false }: Props) {
   const { id = '' } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -74,7 +79,11 @@ function BookPage() {
   }, [id, revision])
 
   if (failed) {
-    return <p className={styles.error} role="alert">絵本を読み込めませんでした。サーバーの状態を確かめてください</p>
+    return (
+      <p className={styles.error} role="alert">
+        {readOnly ? '絵本を読み込めませんでした' : '絵本を読み込めませんでした。サーバーの状態を確かめてください'}
+      </p>
+    )
   }
   if (!book || book.id !== id) {
     return <p className={styles.loading}>読み込んでいます</p>
@@ -118,34 +127,40 @@ function BookPage() {
             revision={revision}
             onChanged={reload}
             onBusyChange={handleBusyChange}
+            readOnly={readOnly}
           />
         </div>
       ))}
       <div className={styles.footer}>
         <PageNavigator current={shown} total={total} onMove={setCurrent} />
-        <div className={styles.download}>
-          {canDownload ? (
-            <a className={styles.downloadButton} href={bookPdfUrl(book.id)} download>
-              PDF で絵本をダウンロード
-            </a>
-          ) : (
-            <>
-              <button type="button" disabled aria-describedby={finished ? undefined : pdfNoteId}>
-                PDF で絵本をダウンロード
-              </button>
-              {!finished && (
-                <p id={pdfNoteId} className={styles.note}>
-                  すべてのページができると PDF にできます
-                </p>
+        {/* The samples have no server: no PDF and no deleting. */}
+        {!readOnly && (
+          <>
+            <div className={styles.download}>
+              {canDownload ? (
+                <a className={styles.downloadButton} href={bookPdfUrl(book.id)} download>
+                  PDF で絵本をダウンロード
+                </a>
+              ) : (
+                <>
+                  <button type="button" disabled aria-describedby={finished ? undefined : pdfNoteId}>
+                    PDF で絵本をダウンロード
+                  </button>
+                  {!finished && (
+                    <p id={pdfNoteId} className={styles.note}>
+                      すべてのページができると PDF にできます
+                    </p>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </div>
-        <div className={styles.delete}>
-          <button type="button" disabled={!canDelete} onClick={() => setConfirmingDelete(true)}>
-            この絵本を削除
-          </button>
-        </div>
+            </div>
+            <div className={styles.delete}>
+              <button type="button" disabled={!canDelete} onClick={() => setConfirmingDelete(true)}>
+                この絵本を削除
+              </button>
+            </div>
+          </>
+        )}
       </div>
       {confirmingDelete && (
         <DeleteBookDialog title={title} onDelete={() => handleDelete(book.id)} onClose={() => setConfirmingDelete(false)} />

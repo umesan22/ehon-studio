@@ -18,6 +18,8 @@ type Props = {
   onChanged: () => void
   // Told whether the page is being saved or made again, and told false when the page goes away.
   onBusyChange?: (index: number, busy: boolean) => void
+  // The sample books: no editing, no making again and no dictionary.
+  readOnly?: boolean
 }
 
 type Job = {
@@ -25,7 +27,7 @@ type Job = {
   target: RegenerateTarget
 }
 
-function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChange }: Props) {
+function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChange, readOnly = false }: Props) {
   // The job that makes the page from the start counts as "all".
   const [jobs, setJobs] = useState<Job[]>(initialJobId ? [{ id: initialJobId, target: 'all' }] : [])
   const [busy, setBusy] = useState(false)
@@ -129,7 +131,7 @@ function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChang
         {draft === null ? (
           <div className={styles.textRow}>
             <p className={styles.text}>{page.text}</p>
-            {!following && (
+            {!following && !readOnly && (
               <button
                 type="button"
                 className={styles.editButton}
@@ -174,7 +176,7 @@ function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChang
           </form>
         )}
 
-        {page.warnings.length > 0 && (
+        {page.warnings.length > 0 && !readOnly && (
           <section className={styles.callout}>
             <p id={`warnings-${page.index}`}>読み方を確認してください</p>
             <ul aria-labelledby={`warnings-${page.index}`}>
@@ -222,7 +224,7 @@ function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChang
             retryTarget={jobs[0].target}
             onDone={handleJobDone}
           />
-        ) : (
+        ) : readOnly ? null : (
           <div className={styles.tools}>
             {(page.status === 'pending' || page.status === 'running') && (
               <p className={styles.status}>このページを作っています</p>

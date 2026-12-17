@@ -1,0 +1,15 @@
+{
+  "index": 1,
+  "text": "ぽこねこはあかいスカーフをまいて、もりのみちをあるく。",
+  "reading": "ぽこ ねこは あかい スカーフを まいて、もりの みちを あるく。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small red cat with a red scarf and red spots on its paws walks through a sunny forest path, leaves shine in the sunlight, birds fly in the trees, empty space at the bottom, no text, no letters",
+  "image": "page_001.png",
+  "image_with_text": "page_001_text.png",
+  "narration": true,
+  "audio": "page_001.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}

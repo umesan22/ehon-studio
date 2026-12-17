@@ -1,0 +1,15 @@
+{
+  "index": 5,
+  "text": "きつねのいえに はなを かざしたら みんなが 「ありがとう！」と わらった。",
+  "reading": "きつねの いえに はなを かざしたら みんなが 「ありがとう!」と わらった。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small white fox with a blue tail and a blue scarf stands in a cozy fox house in a sunny forest. The house has a red door and green windows. Around the house, there are flowers and trees. The fox is holding a soft flower in front of it. The sky is bright and clear, empty space at the bottom, no text, no letters",
+  "image": "page_005.png",
+  "image_with_text": "page_005_text.png",
+  "narration": true,
+  "audio": "page_005.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}

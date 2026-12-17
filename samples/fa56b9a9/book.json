@@ -1,0 +1,14 @@
+{
+  "id": "fa56b9a9",
+  "request_text": "ねこの絵本",
+  "age_range": "3-5",
+  "art_style": "crayon",
+  "narration": true,
+  "page_count": 5,
+  "aspect": "landscape",
+  "title": "ぽこねこ",
+  "character_sheet": "ぽこねこ: a small red cat, with wears a red scarf, has a round body, has red spots on its paws",
+  "synopsis": "1. ぽこねこはあかいスカーフをまいて、もりのみちをあるく。\n2. きのしたでおやつをたべながら、うららかなえがおをする。\n3. きつねがあそびにくると、ぽこねこはスカーフをふるふるさせる。\n4. ぽこねこはあかいにくきゅうがふくらんだあしで、はなをつまむ。\n5. みんなが「ぽこねこだよ」とさけんで、えがおでかえる。",
+  "reference_image": "reference.png",
+  "created_at": "2026-12-17T06:10:16.669879Z"
+}

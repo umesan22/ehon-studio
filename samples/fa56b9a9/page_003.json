@@ -1,0 +1,15 @@
+{
+  "index": 3,
+  "text": "きつねがあそびにくると、ぽこねこはスカーフをふるふるさせる。",
+  "reading": "きつねが あそびに くると、ぽこ ねこは スカーフを ふるふる させる。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small red cat with a red scarf and red spots on its paws is waving its scarf in a sunny forest path. other animals like a fox are playing nearby. the sky is bright and clear, empty space at the bottom, no text, no letters",
+  "image": "page_003.png",
+  "image_with_text": "page_003_text.png",
+  "narration": true,
+  "audio": "page_003.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}

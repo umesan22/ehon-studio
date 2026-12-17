@@ -1,0 +1,15 @@
+{
+  "index": 2,
+  "text": "きのしたでおやつをたべながら、うららかなえがおをする。",
+  "reading": "きの したで おやつを たべながら、うららかな えがおを する。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small red cat with a red scarf and red spots on its paws sits on a wooden bench in a sunny forest clearing, eating a piece of cheese, with leaves and flowers around, empty space at the bottom, no text, no letters",
+  "image": "page_002.png",
+  "image_with_text": "page_002_text.png",
+  "narration": true,
+  "audio": "page_002.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}

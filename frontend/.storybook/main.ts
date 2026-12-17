@@ -6,8 +6,11 @@ const config: StorybookConfig = {
   core: {
     disableTelemetry: true,
   },
-  // The pictures of the stories, at the address bookFileUrl gives for the book "book".
-  staticDirs: [{ from: './files', to: '/books/book/files' }],
+  // The pictures of the stories, at the addresses bookFileUrl and sampleFileUrl give for the book "book".
+  staticDirs: [
+    { from: './files', to: '/books/book/files' },
+    { from: './files', to: '/samples/book' },
+  ],
   // Without a server, the files come from Storybook itself: an empty API_BASE makes the addresses relative.
   viteFinal: (viteConfig) => ({
     ...viteConfig,

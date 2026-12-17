@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router'
 import { getHealth } from './api/client'
+import { STATIC_SAMPLES } from './api/samples'
 import styles from './App.module.scss'
 import BookPage from './pages/BookPage/BookPage'
 import BooksPage from './pages/BooksPage/BooksPage'
 import DictionaryPage from './pages/DictionaryPage/DictionaryPage'
 import NewBookPage from './pages/NewBookPage/NewBookPage'
+import SamplesPage from './pages/SamplesPage/SamplesPage'
 import SetupPage from './pages/SetupPage/SetupPage'
 
 type ServerStatus = 'connected' | 'unreachable'
@@ -61,7 +63,31 @@ function Studio() {
   )
 }
 
+// GitHub Pages: the sample books only, with no server. Nothing is made or changed.
+function Samples() {
+  return (
+    <main className={styles.app}>
+      <header className={styles.header}>
+        <h1>えほんスタジオ</h1>
+        <nav className={styles.nav} aria-label="メニュー">
+          <NavLink to="/" end>
+            サンプルの絵本
+          </NavLink>
+        </nav>
+      </header>
+      <p className={styles.sampleNotice}>これは生成済みのサンプルです</p>
+      <Routes>
+        <Route path="/" element={<SamplesPage />} />
+        <Route path="/books/:id" element={<BookPage readOnly />} />
+      </Routes>
+    </main>
+  )
+}
+
 function App() {
+  if (STATIC_SAMPLES) {
+    return <Samples />
+  }
   // The desktop app's first run: the setup page until the Python environment and the models are ready.
   const setup = window.ehon?.setup
   if (setup) {

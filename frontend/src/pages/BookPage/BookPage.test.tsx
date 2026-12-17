@@ -540,4 +540,37 @@ describe('BookPage', () => {
       expect(await screen.findByText('books screen')).toBeDefined()
     })
   })
+
+  it('only shows and turns the pages when read only', async () => {
+    const pages = [DONE_PAGE, { ...DONE_PAGE, index: 2 }]
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))
+    render(
+      <MemoryRouter initialEntries={['/books/b1']}>
+        <Routes>
+          <Route path="/books/:id" element={<BookPage readOnly />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('1 / 2')).toBeDefined()
+    expect(screen.queryByRole('button', { name: '次のページを作る' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '本文を編集' })).toBeNull()
+    expect(screen.queryByText('PDF で絵本をダウンロード')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'この絵本を削除' })).toBeNull()
+    fireEvent.click(button('次へ'))
+    expect(shownPage()).toBe('2ページ')
+  })
+
+  it('does not mention the server when a sample cannot be read', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json({}, 404)))
+    render(
+      <MemoryRouter initialEntries={['/books/b1']}>
+        <Routes>
+          <Route path="/books/:id" element={<BookPage readOnly />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect((await screen.findByRole('alert')).textContent).toBe('絵本を読み込めませんでした')
+  })
 })

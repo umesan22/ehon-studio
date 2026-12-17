@@ -1,5 +1,6 @@
 import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '../types'
 import { API_BASE } from './client'
+import { getSample, sampleFileUrl, STATIC_SAMPLES } from './samples'
 
 export class ApiError extends Error {
   readonly status: number
@@ -32,6 +33,7 @@ export async function listBooks(): Promise<BookSummary[]> {
 }
 
 export async function getBook(bookId: string): Promise<Book> {
+  if (STATIC_SAMPLES) return getSample(bookId)
   const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}`)
   if (!response.ok) {
     throw new Error(`GET /books/${bookId} failed: ${response.status}`)
@@ -41,6 +43,7 @@ export async function getBook(bookId: string): Promise<Book> {
 
 // The server serves a page again under the same name, so revision makes the browser fetch it again.
 export function bookFileUrl(bookId: string, name: string, revision: number): string {
+  if (STATIC_SAMPLES) return sampleFileUrl(bookId, name)
   return `${API_BASE}/books/${encodeURIComponent(bookId)}/files/${encodeURIComponent(name)}?r=${revision}`
 }
 

@@ -1,0 +1,15 @@
+{
+  "index": 3,
+  "text": "すいの みみが かぜに ふわり ふるりと なびいた。",
+  "reading": "すいの みみが かぜに ふわり ふるりと なびいた。",
+  "ruby": [],
+  "warnings": [],
+  "image_prompt": "a small white fox with a blue tail and a blue scarf is in a forest with tall trees and soft green leaves. the fox's big round ears move gently in the wind, making soft waves. the sky is clear and sunny, empty space at the bottom, no text, no letters",
+  "image": "page_003.png",
+  "image_with_text": "page_003_text.png",
+  "narration": true,
+  "audio": "page_003.wav",
+  "tts_engine": "kokoro",
+  "status": "done",
+  "failed_stage": null
+}
