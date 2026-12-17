@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -572,3 +573,156 @@ def test_kana_page_within_the_limit_gets_no_warning(tmp_path: Path) -> None:
         "にわとりと はとを みました。おおよろこびでした。"
     )
     assert page.warnings == []
+
+
+class FailingStoryEngine(FakeStoryEngine):
+    def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
+        raise RuntimeError("the story model failed")
+
+
+def make_story_failed_page(tmp_path: Path, narration: bool = True) -> tuple[BookStore, str]:
+    """A page whose story stage failed twice, so its text and image prompt are empty."""
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん", narration=narration)
+    engines = Engines(story=FailingStoryEngine(), image=FakeImageEngine(), tts=FakeTTSEngine())
+    with pytest.raises(StageError):
+        generate_page(book.id, 1, store=store, engines=engines)
+    saved = store.get(book.id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert (page.status, page.failed_stage, page.text, page.image_prompt) == (
+        "failed",
+        "story",
+        "",
+        "",
+    )
+    return store, book.id
+
+
+def stages_of(events: list[ProgressEvent]) -> set[str]:
+    return {e.stage for e in events} - {"loading", "done"}
+
+
+@pytest.mark.parametrize("target", ["image", "text", "audio"])
+def test_regenerate_a_story_failed_page_runs_every_stage(
+    tmp_path: Path, target: Literal["image", "text", "audio"]
+) -> None:
+    store, book_id = make_story_failed_page(tmp_path)
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id, 1, target, store=store, engines=make_engines(), on_event=events.append
+    )
+
+    assert stages_of(events) == {"story", "reading", "image", "textlayer", "tts"}
+    assert page.status == "done"
+    assert page.failed_stage is None
+    assert page.text.strip()
+    assert page.image_prompt.strip()
+    for kind in ("image", "image_with_text", "audio"):
+        assert store.page_path(book_id, 1, kind).is_file()
+    assert page.audio == "page_001.wav"
+
+
+def clear_image_prompt(store: BookStore, book_id: str) -> None:
+    book = store.get(book_id)
+    assert book is not None
+    page = book.pages[0]
+    page.image_prompt = " \n"
+    store.save_page(book_id, page)
+
+
+def test_regenerate_image_of_a_page_without_image_prompt_runs_every_stage(
+    tmp_path: Path,
+) -> None:
+    store, book_id = make_page(tmp_path)
+    clear_image_prompt(store, book_id)
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id, 1, "image", store=store, engines=make_engines(), on_event=events.append
+    )
+
+    assert stages_of(events) == {"story", "reading", "image", "textlayer", "tts"}
+    assert page.status == "done"
+    assert page.image_prompt.strip()
+
+
+def test_regenerate_text_of_a_page_without_image_prompt_makes_only_the_text_layer(
+    tmp_path: Path,
+) -> None:
+    store, book_id = make_page(tmp_path)
+    clear_image_prompt(store, book_id)
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id, 1, "text", store=store, engines=make_engines(), on_event=events.append
+    )
+
+    assert stages_of(events) == {"textlayer"}
+    assert page.status == "done"
+    assert page.image_prompt.strip() == ""
+
+
+def test_regenerate_audio_of_an_empty_page_without_narration_runs_every_stage(
+    tmp_path: Path,
+) -> None:
+    store, book_id = make_story_failed_page(tmp_path, narration=False)
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id, 1, "audio", store=store, engines=make_engines(), on_event=events.append
+    )
+
+    assert stages_of(events) == {"story", "reading", "image", "textlayer", "tts"}
+    assert page.status == "done"
+    assert page.narration is True
+    assert page.audio == "page_001.wav"
+    assert store.page_path(book_id, 1, "audio").is_file()
+    saved = store.get(book_id)
+    assert saved is not None
+    assert saved.narration is False
+    assert saved.pages[0].narration is True
+
+
+@pytest.mark.parametrize("target", ["image", "text"])
+def test_regenerate_an_empty_page_without_narration_skips_tts(
+    tmp_path: Path, target: Literal["image", "text"]
+) -> None:
+    store, book_id = make_story_failed_page(tmp_path, narration=False)
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id,
+        1,
+        target,
+        store=store,
+        engines=make_engines(tts=UnusableTTSEngine()),
+        on_event=events.append,
+    )
+
+    assert stages_of(events) == {"story", "reading", "image", "textlayer"}
+    assert page.status == "done"
+    assert page.narration is False
+    assert page.audio is None
+    assert not store.page_path(book_id, 1, "audio").exists()
+    assert page.text.strip()
+    assert page.image_prompt.strip()
+
+
+def test_regenerate_text_of_a_page_with_blank_text_runs_every_stage(tmp_path: Path) -> None:
+    store, book_id = make_page(tmp_path)
+    book = store.get(book_id)
+    assert book is not None
+    blank = book.pages[0]
+    blank.text = " \n"
+    store.save_page(book_id, blank)
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id, 1, "text", store=store, engines=make_engines(), on_event=events.append
+    )
+
+    assert stages_of(events) == {"story", "reading", "image", "textlayer", "tts"}
+    assert page.status == "done"
+    assert page.text.strip()
