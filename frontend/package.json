@@ -7,7 +7,7 @@
     "dev": "npm run typegen && vite",
     "build": "npm run typegen && tsc -b && vite build",
     "format": "oxfmt",
-    "lint": "oxlint --deny-warnings",
+    "lint": "oxfmt --check && oxlint --deny-warnings",
     "test": "vitest run",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build",

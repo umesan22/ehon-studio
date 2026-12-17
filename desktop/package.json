@@ -10,7 +10,7 @@
     "fetch-uv": "node ../scripts/fetch_uv.mjs",
     "build": "tsc -p tsconfig.json",
     "format": "oxfmt",
-    "lint": "oxlint --deny-warnings",
+    "lint": "oxfmt --check && oxlint --deny-warnings",
     "test": "vitest run",
     "dist": "npm run build && node ../scripts/check_licenses.mjs && electron-builder --config electron-builder.yml --publish never"
   },
