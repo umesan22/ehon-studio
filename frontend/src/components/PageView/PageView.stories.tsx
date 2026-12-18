@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { fn } from 'storybook/test'
+import { expect, fn, userEvent, within } from 'storybook/test'
 import PageView from '@/components/PageView/PageView'
 import type { Page, ProgressEvent } from '@/types'
 
@@ -77,7 +77,7 @@ const NO_AUDIO: Page = { ...PAGE, narration: false, audio: null, tts_engine: nul
 const meta = {
   title: '画面/PageView',
   component: PageView,
-  args: { bookId: 'book', page: PAGE, revision: 0, onChanged: fn() },
+  args: { bookId: 'book', page: PAGE, ageRange: '3-5', revision: 0, onChanged: fn() },
   beforeEach: fakeServer(PAGE),
 } satisfies Meta<typeof PageView>
 
@@ -117,6 +117,19 @@ export const Making: Story = {
 export const MakingWithoutJob: Story = {
   name: '作っている途中（ジョブがわからない）',
   args: { page: { ...PAGE, text: '', image: null, image_with_text: null, audio: null, status: 'running' } },
+}
+
+export const TextTooLong: Story = {
+  name: '本文が目安を超えている',
+  args: { ageRange: '0-2' },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: '本文を編集' }))
+    const textarea = canvas.getByLabelText('本文')
+    await userEvent.clear(textarea)
+    await userEvent.type(textarea, 'ころころ ころころ ちいさな どんぐりが さかみちを ころりん')
+    await expect(canvas.getByText(/0〜2歳の目安の20文字を超えています/)).toBeVisible()
+  },
 }
 
 export const SaveFails: Story = {

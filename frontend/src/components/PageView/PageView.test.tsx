@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '@/api/client'
 import PageView from '@/components/PageView/PageView'
-import type { Page, ProgressEvent } from '@/types'
+import type { AgeRange, Page, ProgressEvent } from '@/types'
 
 class FakeEventSource {
   static instances: FakeEventSource[] = []
@@ -79,8 +79,22 @@ function fakeServer(jobIds: string[] = ['j1', 'j2']): {
   return { calls, fetchMock }
 }
 
-function renderPage(page: Page = PAGE, onChanged: () => void = vi.fn<() => void>(), initialJobId?: string) {
-  return render(<PageView bookId="b1" page={page} revision={3} initialJobId={initialJobId} onChanged={onChanged} />)
+function renderPage(
+  page: Page = PAGE,
+  onChanged: () => void = vi.fn<() => void>(),
+  initialJobId?: string,
+  ageRange: AgeRange = '3-5',
+) {
+  return render(
+    <PageView
+      bookId="b1"
+      page={page}
+      ageRange={ageRange}
+      revision={3}
+      initialJobId={initialJobId}
+      onChanged={onChanged}
+    />,
+  )
 }
 
 function image(): HTMLImageElement {
@@ -259,6 +273,61 @@ describe('PageView', () => {
     ])
   })
 
+  it('notes a text over the guide of 0-2 and takes the note away within it', () => {
+    renderPage(PAGE, vi.fn<() => void>(), undefined, '0-2')
+    fireEvent.click(button('本文を編集'))
+    const textarea = screen.getByLabelText('本文')
+
+    fireEvent.change(textarea, { target: { value: 'あ'.repeat(21) } })
+    expect(
+      screen.getByText('0〜2歳の目安の20文字を超えています（いま21文字）。文字入れに失敗する可能性があります'),
+    ).toBeDefined()
+
+    fireEvent.change(textarea, { target: { value: 'あ'.repeat(20) } })
+    expect(screen.queryByText(/目安の20文字を超えています/)).toBeNull()
+    expect(textarea.getAttribute('aria-describedby')).toBeNull()
+  })
+
+  it('does not count spaces against the guide of 6-8', () => {
+    renderPage(PAGE, vi.fn<() => void>(), undefined, '6-8')
+    fireEvent.click(button('本文を編集'))
+    const text = 'あいうえお\u3000'.repeat(20)
+    expect(text.length).toBe(120)
+
+    fireEvent.change(screen.getByLabelText('本文'), { target: { value: text } })
+    expect(screen.queryByText(/目安の100文字を超えています/)).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('本文'), { target: { value: `${text}か` } })
+    expect(screen.getByText(/6〜8歳の目安の100文字を超えています（いま101文字）/)).toBeDefined()
+  })
+
+  it('points the text box at the note and is not an alert', () => {
+    renderPage(PAGE, vi.fn<() => void>(), undefined, '0-2')
+    fireEvent.click(button('本文を編集'))
+    const textarea = screen.getByLabelText('本文')
+    fireEvent.change(textarea, { target: { value: 'あ'.repeat(21) } })
+
+    const id = textarea.getAttribute('aria-describedby')
+    expect(id).toBeTruthy()
+    const note = document.getElementById(id ?? '')
+    expect(note?.textContent).toContain('文字入れに失敗する可能性があります')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('still saves a text over the guide', async () => {
+    const { calls } = fakeServer(['j1', 'j2'])
+    renderPage(PAGE, vi.fn<() => void>(), undefined, '0-2')
+    fireEvent.click(button('本文を編集'))
+    const text = 'あ'.repeat(21)
+    fireEvent.change(screen.getByLabelText('本文'), { target: { value: text } })
+
+    expect(screen.getByText(/目安の20文字を超えています/)).toBeDefined()
+    expect(button('保存').disabled).toBe(false)
+    fireEvent.click(button('保存'))
+
+    await vi.waitFor(() => expect(calls[0]).toEqual({ method: 'PATCH', url: PAGE_URL, body: { text } }))
+  })
+
   it('starts the edit from the current text and can cancel it', () => {
     const { fetchMock } = fakeServer()
     renderPage()
@@ -391,7 +460,7 @@ describe('PageView', () => {
 
   it('shows only the picture, the text and the audio when read only', () => {
     const page: Page = { ...PAGE, warnings: ['方'] }
-    render(<PageView bookId="b1" page={page} revision={0} onChanged={vi.fn<() => void>()} readOnly />)
+    render(<PageView bookId="b1" page={page} ageRange="3-5" revision={0} onChanged={vi.fn<() => void>()} readOnly />)
 
     expect(screen.getByRole('img')).toBeDefined()
     expect(screen.getByText(PAGE.text)).toBeDefined()

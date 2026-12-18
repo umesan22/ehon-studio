@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { AGE_LABELS, MAX_CHARS, countChars } from '@/ageRules'
 import { bookFileUrl, editPageText, regeneratePage } from '@/api/books'
 import AudioPlayer from '@/components/AudioPlayer/AudioPlayer'
 import FixReadingDialog from '@/components/FixReadingDialog/FixReadingDialog'
 import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
 import RegenerateMenu from '@/components/RegenerateMenu/RegenerateMenu'
-import type { Page, RegenerateTarget } from '@/types'
+import type { AgeRange, Page, RegenerateTarget } from '@/types'
 import styles from '@/components/PageView/PageView.module.scss'
 
 const REGENERATE_FAILED_MESSAGE = '作り直せませんでした。サーバーの状態を確かめてください'
@@ -13,6 +14,7 @@ const SAVE_FAILED_MESSAGE = '保存できませんでした。サーバーの状
 type Props = {
   bookId: string
   page: Page
+  ageRange: AgeRange
   revision: number
   initialJobId?: string
   onChanged: () => void
@@ -27,7 +29,16 @@ type Job = {
   target: RegenerateTarget
 }
 
-function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChange, readOnly = false }: Props) {
+function PageView({
+  bookId,
+  page,
+  ageRange,
+  revision,
+  initialJobId,
+  onChanged,
+  onBusyChange,
+  readOnly = false,
+}: Props) {
   // The job that makes the page from the start counts as "all".
   const [jobs, setJobs] = useState<Job[]>(initialJobId ? [{ id: initialJobId, target: 'all' }] : [])
   const [busy, setBusy] = useState(false)
@@ -40,6 +51,11 @@ function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChang
   const following = jobs.length > 0
   const hasAudio = page.audio !== null
   const working = busy || following
+
+  const lengthNoteId = useId()
+  const maxChars = MAX_CHARS[ageRange]
+  const draftChars = draft === null ? 0 : countChars(draft)
+  const tooLong = draftChars > maxChars
 
   useEffect(() => {
     if (!onBusyChange) return
@@ -161,7 +177,19 @@ function PageView({ bookId, page, revision, initialJobId, onChanged, onBusyChang
               void handleSave(draft)
             }}
           >
-            <textarea aria-label="本文" value={draft} onChange={(event) => setDraft(event.target.value)} />
+            <textarea
+              aria-label="本文"
+              aria-describedby={tooLong ? lengthNoteId : undefined}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            {/* Not role="alert": it would be read out at every character typed. */}
+            {tooLong && (
+              <p id={lengthNoteId} className={styles.lengthNote}>
+                {`${AGE_LABELS[ageRange]}の目安の${maxChars}文字を超えています（いま${draftChars}文字）。`}
+                文字入れに失敗する可能性があります
+              </p>
+            )}
             <div className={styles.editActions}>
               <button type="submit" className={styles.save} disabled={busy}>
                 保存
