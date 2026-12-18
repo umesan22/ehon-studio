@@ -22,7 +22,14 @@ from ehon.reading import kana as reading_kana
 from ehon.reading.llm_resolver import LLMResolver
 from ehon.schemas import AgeRange, Book
 
-SUFFIX = "empty space at the bottom, no text, no letters"
+SUFFIX = (
+    "anatomically correct body, correct number of legs, "
+    "empty space at the bottom, no text, no letters"
+)
+REFERENCE_SUFFIX = (
+    "full body, standing, front view, anatomically correct body, correct number of legs, "
+    "plain white background, no text, no letters"
+)
 
 
 @dataclass
@@ -350,10 +357,9 @@ def test_write_page_uses_the_age_rule() -> None:
 def test_finish_image_prompt_adds_suffix_once() -> None:
     assert finish_image_prompt("a fox.") == f"a fox, {SUFFIX}"
     assert finish_image_prompt(f"a fox, {SUFFIX}.") == f"a fox, {SUFFIX}"
-    assert (
-        finish_image_prompt("A fox. Empty space at the bottom, no text, no letters.")
-        == f"A fox, {SUFFIX}"
-    )
+    assert finish_image_prompt(f"A fox. {SUFFIX.capitalize()}.") == f"A fox, {SUFFIX}"
+    assert finish_image_prompt(f"a fox, {SUFFIX.upper()}") == f"a fox, {SUFFIX}"
+    assert finish_image_prompt(SUFFIX) == SUFFIX
 
 
 def test_extract_json_ignores_text_around() -> None:
@@ -397,15 +403,14 @@ def test_plan_book_from_one_word() -> None:
 def test_reference_prompt_uses_the_look_of_the_character_sheet() -> None:
     sheet = "コン: a small orange fox, with a big green scarf"
     assert prompts.reference_prompt(sheet) == (
-        "a small orange fox, with a big green scarf, full body, standing, front view, "
-        "plain white background, no text, no letters"
+        f"a small orange fox, with a big green scarf, {REFERENCE_SUFFIX}"
     )
+    assert prompts.reference_prompt(sheet).endswith(prompts.REFERENCE_PROMPT_SUFFIX)
 
 
 def test_reference_prompt_uses_a_sheet_without_a_name_whole() -> None:
     assert prompts.reference_prompt("a small orange fox named Kon") == (
-        "a small orange fox named Kon, full body, standing, front view, "
-        "plain white background, no text, no letters"
+        f"a small orange fox named Kon, {REFERENCE_SUFFIX}"
     )
 
 
@@ -416,7 +421,7 @@ def test_plan_reference_prompt_is_made_from_its_character_sheet() -> None:
 
     assert plan.reference_prompt == (
         "a small orange fox, with a big green scarf, a tall red hat, shiny yellow boots, "
-        "full body, standing, front view, plain white background, no text, no letters"
+        f"{REFERENCE_SUFFIX}"
     )
     assert plan.reference_prompt == prompts.reference_prompt(plan.character_sheet)
 
@@ -696,7 +701,38 @@ def test_plan_prompt_has_no_example_of_the_marks() -> None:
         assert "この絵本の依頼と主人公に合わせて、この絵本のために新しく考える" in system
         assert "色、形、模様、持ち物、体の特徴などから、種類の違うものを選ぶ" in system
         assert "どれも大げさで目立つものにする" in system
-        assert '"a small orange fox"' in system
+        assert '"a small orange fox with four legs and one tail"' in system
+
+
+def test_plan_prompt_has_the_legs_and_tail_rule() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.plan_system_prompt(age_range, 5)
+        assert (
+            "- appearance は主人公がどんな姿かを英語の短い句で書く。"
+            "動物のときは、足の数としっぽの数も書く"
+            '（例: "a small orange fox with four legs and one tail"）。'
+        ) in system
+        assert "人や物のときは、足の数を書かない。" in system
+        assert '"a small orange fox"' not in system
+
+
+def test_page_prompt_has_the_body_shape_rules() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.page_system_prompt(age_range)
+        assert (
+            '登場する動物や人は、種類ごとに数を書く（"one fox", "two rabbits"）。'
+            "同じ主人公を1枚の中に2回描かせない。"
+        ) in system
+        assert (
+            "主人公の姿勢は1つだけ書く（立つ、すわる、走るなど）。1枚の中に2つの動きを書かない。"
+        ) in system
+        assert "主人公が動物のときは、設定にある足の数としっぽの数をそのまま書く。" in system
+
+
+def test_page_prompt_keeps_the_no_text_rule() -> None:
+    for age_range in AGE_RULES:
+        system = prompts.page_system_prompt(age_range)
+        assert f"絵の中に文字を描かせない。末尾は必ず「{SUFFIX}」で終える。" in system
 
 
 def word_rules(age_range: AgeRange) -> list[str]:

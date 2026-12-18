@@ -6,7 +6,10 @@ from collections.abc import Sequence
 from ehon.models.age_rules import AGE_RULES
 from ehon.schemas import AgeRange, Book
 
-IMAGE_PROMPT_SUFFIX = "empty space at the bottom, no text, no letters"
+IMAGE_PROMPT_SUFFIX = (
+    "anatomically correct body, correct number of legs, "
+    "empty space at the bottom, no text, no letters"
+)
 PLAN_MARKS = 3
 # Kinds and colors of the marks of the main character. The app picks them for each
 # book, because the model draws the same marks (a red hat) whatever the prompt says.
@@ -92,6 +95,10 @@ _IMAGE_RULES = f"""\
 - 主人公の設定にある目印を大げさに入れ、どのページでも同じ目印を使う。
 - 背景を必ず書く。そのページの場所（森、家の中、川べりなど）と、時間や天気が分かるものを入れる。\
 主人公だけの絵にしない。
+- 登場する動物や人は、種類ごとに数を書く（"one fox", "two rabbits"）。\
+同じ主人公を1枚の中に2回描かせない。
+- 主人公の姿勢は1つだけ書く（立つ、すわる、走るなど）。1枚の中に2つの動きを書かない。
+- 主人公が動物のときは、設定にある足の数としっぽの数をそのまま書く。
 - 絵の中に文字を描かせない。末尾は必ず「{IMAGE_PROMPT_SUFFIX}」で終える。"""
 
 
@@ -174,7 +181,10 @@ def plan_system_prompt(age_range: AgeRange, page_count: int) -> str:
             "ペットにつけるような短くてかわいい名前にし、依頼にある名前の響きに従う。"
             "主人公が人のときは、人らしい名前にする。"
             "ほかの動物の鳴き声（「にゃ」「わん」など）を名前に入れない。",
-            '- appearance は主人公がどんな姿かを英語の短い句で書く（例: "a small orange fox"）。',
+            "- appearance は主人公がどんな姿かを英語の短い句で書く。"
+            "動物のときは、足の数としっぽの数も書く"
+            '（例: "a small orange fox with four legs and one tail"）。'
+            "人や物のときは、足の数を書かない。",
             f"- marks は、どのページの挿絵でも主人公だと分かる見た目の目印を{PLAN_MARKS}つ、"
             "英語の短い句で書く。marks は、この絵本の依頼と主人公に合わせて、"
             "この絵本のために新しく考える。色、形、模様、持ち物、体の特徴などから、"
@@ -201,7 +211,8 @@ def plan_system_prompt(age_range: AgeRange, page_count: int) -> str:
 
 
 REFERENCE_PROMPT_SUFFIX = (
-    "full body, standing, front view, plain white background, no text, no letters"
+    "full body, standing, front view, anatomically correct body, correct number of legs, "
+    "plain white background, no text, no letters"
 )
 
 
