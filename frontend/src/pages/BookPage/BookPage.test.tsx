@@ -149,6 +149,21 @@ describe('BookPage', () => {
     expect(await screen.findByRole('heading', { name: 'コンと どんぐり' })).toBeDefined()
   })
 
+  it('notes a text over the guide of the age of the book', async () => {
+    const baby: Book = { ...book([DONE_PAGE]), age_range: '0-2' }
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(baby)))
+    renderBookPage()
+    await screen.findByRole('heading', { name: 'キツネの絵本' })
+
+    fireEvent.click(button('本文を編集'))
+    // 21 characters: within the 50 of 3-5, over the 20 of 0-2.
+    fireEvent.change(screen.getByLabelText('本文'), { target: { value: 'あ'.repeat(21) } })
+
+    expect(
+      screen.getByText('0〜2歳の目安の20文字を超えています（いま21文字）。文字入れに失敗する可能性があります'),
+    ).toBeDefined()
+  })
+
   it('turns the pages with 前へ and 次へ', async () => {
     const pages = [DONE_PAGE, { ...DONE_PAGE, index: 2 }, { ...DONE_PAGE, index: 3 }]
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book(pages))))

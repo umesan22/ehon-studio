@@ -152,6 +152,15 @@
   }
 }
 
+.lengthNote {
+  margin: 0;
+  padding: 8px 12px;
+  border-inline-start: 4px solid var(--note-line);
+  border-radius: var(--radius);
+  background: var(--note);
+  font-size: 0.9rem;
+}
+
 .editActions {
   display: flex;
   gap: 8px;
