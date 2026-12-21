@@ -136,6 +136,7 @@ function BookPage({ readOnly = false }: Props) {
           <PageView
             bookId={book.id}
             page={page}
+            ageRange={book.age_range}
             revision={revision}
             onChanged={reload}
             onBusyChange={handleBusyChange}
