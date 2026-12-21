@@ -7,7 +7,7 @@ import pytest
 
 from ehon.models.factory import Engines
 from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
-from ehon.pipeline.jobs import JobManager, JobStatus
+from ehon.pipeline.jobs import JobManager, JobNotCancelable, JobStatus
 from ehon.pipeline.page import generate_page
 from ehon.pipeline.progress import EventFn, ProgressEvent
 from ehon.storage.books import BookStore
@@ -168,3 +168,102 @@ def test_page_generation_as_a_job(tmp_path: Path) -> None:
     overall = [e.overall_percent for e in events]
     assert overall == sorted(overall)
     assert store.page_path(book.id, 1, "audio").is_file()
+
+
+# Canceling
+
+
+def test_a_queued_job_canceled_is_never_run() -> None:
+    manager = JobManager()
+    release = threading.Event()
+    started = threading.Event()
+    skipped: list[str] = []
+    ran: list[str] = []
+
+    def first(emit: EventFn) -> None:
+        started.set()
+        assert release.wait(TIMEOUT)
+
+    manager.submit(first)
+    assert started.wait(TIMEOUT)
+    queued_id = manager.submit(
+        lambda emit: ran.append("queued"),
+        stop=threading.Event(),
+        on_skip=lambda: skipped.append("queued"),
+    )
+    next_id = manager.submit(lambda emit: ran.append("next"))
+
+    manager.cancel(queued_id)
+
+    assert manager.status(queued_id) == "canceled"
+    assert [e.stage for e in collect(manager, queued_id)] == ["canceled"]
+    assert skipped == ["queued"]
+    release.set()
+    assert collect(manager, next_id)[-1].stage == "done"
+    assert ran == ["next"]
+
+
+def test_a_running_job_stops_when_it_sees_stop() -> None:
+    manager = JobManager()
+    stop = threading.Event()
+    started = threading.Event()
+
+    def job(emit: EventFn) -> None:
+        emit(event("image", 30))
+        started.set()
+        assert stop.wait(TIMEOUT)
+        raise RuntimeError("stopped")
+
+    job_id = manager.submit(job, stop=stop, on_skip=lambda: pytest.fail("not queued"))
+    assert started.wait(TIMEOUT)
+    manager.cancel(job_id)
+    events = collect(manager, job_id)
+
+    assert [e.stage for e in events] == ["image", "canceled"]
+    assert events[-1].label == "やめました"
+    assert events[-1].overall_percent == 30
+    assert manager.status(job_id) == "canceled"
+
+
+def test_a_job_that_sends_its_own_canceled_event_keeps_it() -> None:
+    manager = JobManager()
+    stop = threading.Event()
+    started = threading.Event()
+
+    def job(emit: EventFn) -> None:
+        started.set()
+        assert stop.wait(TIMEOUT)
+        emit(event("canceled", 10).model_copy(update={"message": "image: "}))
+        raise RuntimeError("stopped")
+
+    job_id = manager.submit(job, stop=stop)
+    assert started.wait(TIMEOUT)
+    manager.cancel(job_id)
+
+    events = collect(manager, job_id)
+    assert [(e.stage, e.message) for e in events] == [("canceled", "image: ")]
+
+
+def test_a_job_without_stop_cannot_be_canceled() -> None:
+    manager = JobManager()
+    release = threading.Event()
+    job_id = manager.submit(lambda emit: release.wait(TIMEOUT))
+
+    with pytest.raises(JobNotCancelable):
+        manager.cancel(job_id)
+    release.set()
+    assert collect(manager, job_id)[-1].stage == "done"
+
+
+def test_an_ended_job_cannot_be_canceled() -> None:
+    manager = JobManager()
+    job_id = manager.submit(lambda emit: None, stop=threading.Event())
+    wait_for_status(manager, job_id, "done")
+
+    with pytest.raises(JobNotCancelable):
+        manager.cancel(job_id)
+
+
+def test_cancel_unknown_job() -> None:
+    with pytest.raises(KeyError):
+        JobManager().cancel("nope")

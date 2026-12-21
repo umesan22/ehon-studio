@@ -13,7 +13,11 @@ from ehon.schemas import Aspect, Book
 
 def test_fake_story_engine() -> None:
     engine = FakeStoryEngine()
-    plan = engine.plan_book("キツネの えほん", "3-5", 3)
+    plan_progress: list[tuple[int, int]] = []
+    plan = engine.plan_book(
+        "キツネの えほん", "3-5", 3, lambda done, total: plan_progress.append((done, total))
+    )
+    assert plan_progress == [(1, 1)]
     assert plan.title
     assert plan.reference_prompt
     assert plan.synopsis.splitlines() == [

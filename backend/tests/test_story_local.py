@@ -13,6 +13,8 @@ from ehon.models.age_rules import AGE_RULES, count_chars
 from ehon.models.manager import ModelManager
 from ehon.models.story_local import (
     PAGE_EXTRA_OUTPUT_CHARS,
+    PLAN_OUTPUT_CHARS,
+    PLAN_OUTPUT_CHARS_PER_PAGE,
     LocalStoryEngine,
     StoryError,
     extract_json,
@@ -424,6 +426,37 @@ def test_plan_reference_prompt_is_made_from_its_character_sheet() -> None:
         f"{REFERENCE_SUFFIX}"
     )
     assert plan.reference_prompt == prompts.reference_prompt(plan.character_sheet)
+
+
+def test_plan_book_reports_its_progress_without_going_back_on_retry() -> None:
+    wrong = json.dumps({**PLAN, "marks": ["a big green scarf"]}, ensure_ascii=False)
+    engine, llm = make_engine([wrong, json.dumps(PLAN, ensure_ascii=False)])
+    progress: list[tuple[int, int]] = []
+
+    engine.plan_book("キツネ", "3-5", 5, lambda done, total: progress.append((done, total)))
+
+    assert len(llm.calls) == 2
+    total = PLAN_OUTPUT_CHARS + PLAN_OUTPUT_CHARS_PER_PAGE * 5
+    assert {t for _, t in progress} == {total}
+    assert progress[0] == (10, total)
+    assert progress[-1] == (total, total)
+    done_values = [done for done, _ in progress]
+    assert done_values == sorted(done_values)
+
+
+def test_plan_book_lets_an_error_of_on_progress_out() -> None:
+    engine, llm = make_engine([json.dumps(PLAN, ensure_ascii=False)] * 2)
+
+    class Stopped(Exception):
+        pass
+
+    def on_progress(done: int, total: int) -> None:
+        raise Stopped
+
+    with pytest.raises(Stopped):
+        engine.plan_book("キツネ", "3-5", 5, on_progress)
+    # Not asked again.
+    assert len(llm.calls) == 1
 
 
 def test_plan_book_retries_when_marks_are_not_three() -> None:

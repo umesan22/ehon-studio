@@ -31,8 +31,17 @@ class PageDraft(BaseModel):
 class StoryEngine(Protocol):
     """Writes the plan and the pages of a book."""
 
-    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
-        """Decide the title, the main character and one synopsis line per page."""
+    def plan_book(
+        self,
+        request_text: str,
+        age_range: AgeRange,
+        page_count: int,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        """Decide the title, the main character and one synopsis line per page.
+
+        An exception raised by ``on_progress`` is not caught: it stops the plan.
+        """
         ...
 
     def write_page(

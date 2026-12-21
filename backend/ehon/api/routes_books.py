@@ -12,9 +12,9 @@ from pydantic import BaseModel, Field, StringConstraints
 from ehon.api import AppState, get_state
 from ehon.api.routes_reading import dictionary_paths
 from ehon.export.pdf import BookNotReadyError, build_book_pdf
-from ehon.pipeline.book import MAX_PAGES, MIN_PAGES, generate_book
+from ehon.pipeline.book import MAX_PAGES, MIN_PAGES, generate_book, resume_book
 from ehon.pipeline.page import RegenerateTarget, regenerate_page
-from ehon.pipeline.progress import EventFn
+from ehon.pipeline.progress import PLAN_STAGE, EventFn
 from ehon.reading.pipeline import generate_reading
 from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Aspect, Book, BookSummary, Page
 
@@ -129,7 +129,8 @@ def generate(book_id: str, state: State) -> JobResponse:
 
     Its ``page_count`` pages are saved as pending right away, so the book shows
     them while the job waits. 409 when the book already has pages or a job of
-    one of its pages is left.
+    one of its pages is left. A job canceled while it waits saves its pages as
+    "canceled" at "plan".
     """
     with _generate_lock:
         book = _book(state, book_id)
@@ -149,14 +150,66 @@ def generate(book_id: str, state: State) -> JobResponse:
                 state.end_page_job(book_id, index)
             raise
 
+    stop = threading.Event()
+
     def job(emit: EventFn) -> None:
         try:
-            generate_book(book_id, store=state.store, engines=state.engines, on_event=emit)
+            generate_book(
+                book_id, store=state.store, engines=state.engines, on_event=emit, stop=stop
+            )
         finally:
             for index in indexes:
                 state.end_page_job(book_id, index)
 
-    return JobResponse(job_id=state.jobs.submit(job))
+    def skip() -> None:
+        try:
+            for index in indexes:
+                state.store.save_page(
+                    book_id,
+                    Page(
+                        index=index,
+                        narration=book.narration,
+                        status="canceled",
+                        failed_stage=PLAN_STAGE,
+                    ),
+                )
+        finally:
+            for index in indexes:
+                state.end_page_job(book_id, index)
+
+    return JobResponse(job_id=state.jobs.submit(job, stop=stop, on_skip=skip))
+
+
+@router.post("/books/{book_id}/resume", status_code=202)
+def resume(book_id: str, state: State) -> JobResponse:
+    """Queue the job that makes the "canceled" pages from where they stopped (resume_book).
+
+    409 when the book has no "canceled" page or a job of one of those pages is
+    left. A job canceled while it waits leaves the pages as they are.
+    """
+    with _generate_lock:
+        book = _book(state, book_id)
+        with state.page_lock:
+            indexes = [page.index for page in book.pages if page.status == "canceled"]
+            busy = any(state.page_jobs[(book_id, index)] > 0 for index in indexes)
+            if busy or not indexes:
+                raise HTTPException(status_code=409, detail="book has no page to resume")
+            for index in indexes:
+                state.page_jobs[(book_id, index)] += 1
+
+    def end() -> None:
+        for index in indexes:
+            state.end_page_job(book_id, index)
+
+    stop = threading.Event()
+
+    def job(emit: EventFn) -> None:
+        try:
+            resume_book(book_id, store=state.store, engines=state.engines, on_event=emit, stop=stop)
+        finally:
+            end()
+
+    return JobResponse(job_id=state.jobs.submit(job, stop=stop, on_skip=end))
 
 
 @router.patch("/books/{book_id}/pages/{index}")
@@ -184,18 +237,32 @@ def edit_page(book_id: str, index: int, body: EditPageRequest, state: State) -> 
 
 @router.post("/books/{book_id}/pages/{index}/regenerate", status_code=202)
 def regenerate(book_id: str, index: int, body: RegenerateRequest, state: State) -> JobResponse:
+    """Queue the job that makes part of a page again (regenerate_page).
+
+    A job canceled while it waits leaves the page as it is.
+    """
     _page(_book(state, book_id), index)
     state.start_page_job(book_id, index)
+    stop = threading.Event()
+
+    def end() -> None:
+        state.end_page_job(book_id, index)
 
     def job(emit: EventFn) -> None:
         try:
             regenerate_page(
-                book_id, index, body.target, store=state.store, engines=state.engines, on_event=emit
+                book_id,
+                index,
+                body.target,
+                store=state.store,
+                engines=state.engines,
+                on_event=emit,
+                stop=stop,
             )
         finally:
-            state.end_page_job(book_id, index)
+            end()
 
-    return JobResponse(job_id=state.jobs.submit(job))
+    return JobResponse(job_id=state.jobs.submit(job, stop=stop, on_skip=end))
 
 
 @router.get("/books/{book_id}/files/{name}")

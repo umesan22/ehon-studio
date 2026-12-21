@@ -30,6 +30,7 @@ EventStage = Literal[
     "download",
     "done",
     "failed",
+    "canceled",
 ]
 
 # The stages of every page. "plan" comes before them only when the book is not planned yet.
@@ -61,6 +62,7 @@ LOADING_LABELS: dict[Stage, str] = {
 REFERENCE_LABEL = "主人公の絵を描いています"
 DONE_LABEL = "できあがりました"
 FAILED_LABEL = "うまく作れませんでした"
+CANCELED_LABEL = "やめました"
 
 
 class ProgressEvent(BaseModel):
@@ -210,3 +212,7 @@ class ProgressTracker:
     def failed(self, stage: Stage, message: str) -> None:
         """Report that ``stage`` failed and the page was not finished."""
         self._emit("failed", FAILED_LABEL, 0, f"{stage}: {message}")
+
+    def canceled(self, stage: Stage) -> None:
+        """Report that the job was stopped before ``stage`` was finished."""
+        self._emit("canceled", CANCELED_LABEL, 0, f"{stage}: ")

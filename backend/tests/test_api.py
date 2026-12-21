@@ -271,6 +271,8 @@ def test_list_books_cover_is_the_first_page(
         (["done", "running", "failed"], "making"),
         (["done", "pending"], "making"),
         (["done", "failed"], "failed"),
+        (["done", "failed", "canceled"], "canceled"),
+        (["canceled", "running"], "making"),
         (["done", "done"], "done"),
         ([], "making"),
     ],
@@ -1059,3 +1061,154 @@ def test_is_downloaded_checks_the_cache_only() -> None:
     hub.cached = True
     assert is_downloaded(spec, hub) is True
     assert hub.snapshots[-1] == {"allow_patterns": ["a.json"], "local_files_only": True}
+
+
+# Canceling and going on
+
+
+def test_cancel_a_queued_book_saves_its_pages_as_canceled(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    release = block_jobs(client)
+    try:
+        job_id = client.post(f"/books/{book['id']}/generate").json()["job_id"]
+        assert client.post(f"/jobs/{job_id}/cancel").status_code == 202
+        events = read_events(client, job_id)
+    finally:
+        release.set()
+
+    assert [(e["stage"], e["label"]) for e in events] == [("canceled", "やめました")]
+    pages = client.get(f"/books/{book['id']}").json()["pages"]
+    assert [(p["status"], p["failed_stage"]) for p in pages] == [("canceled", "plan")] * 3
+    assert summary_of(client, book["id"])["status"] == "canceled"
+    url = f"/books/{book['id']}"
+    assert client.patch(f"{url}/pages/1", json={"text": "犬が いました。"}).status_code == 200
+    assert client.patch(url, json={"title": "いぬの えほん"}).status_code == 200
+
+
+def test_resume_makes_the_canceled_pages(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    release = block_jobs(client)
+    try:
+        job_id = client.post(f"/books/{book['id']}/generate").json()["job_id"]
+        client.post(f"/jobs/{job_id}/cancel")
+    finally:
+        release.set()
+
+    response = client.post(f"/books/{book['id']}/resume")
+    assert response.status_code == 202
+    assert read_events(client, response.json()["job_id"])[-1]["stage"] == "done"
+    pages = client.get(f"/books/{book['id']}").json()["pages"]
+    assert [(p["status"], p["failed_stage"]) for p in pages] == [("done", None)] * 3
+    assert all(p["image_with_text"] and p["audio"] for p in pages)
+    assert client.post(f"/books/{book['id']}/resume").status_code == 409
+
+
+def test_resume_while_a_page_is_made_is_409(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+    save_pages(data_dir, book["id"], Page(index=1, status="canceled", failed_stage="plan"))
+    release = block_jobs(client)
+    try:
+        first = client.post(f"/books/{book['id']}/resume")
+        assert first.status_code == 202
+        assert client.post(f"/books/{book['id']}/resume").status_code == 409
+        assert client.delete(f"/books/{book['id']}").status_code == 409
+    finally:
+        release.set()
+    assert read_events(client, first.json()["job_id"])[-1]["stage"] == "done"
+
+
+def test_resume_while_another_page_is_made_is_202(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    save_pages(data_dir, book["id"], Page(index=1, status="canceled", failed_stage="image"))
+    release = block_jobs(client)
+    try:
+        url = f"/books/{book['id']}"
+        regenerate = client.post(f"{url}/pages/2/regenerate", json={"target": "audio"})
+        assert regenerate.status_code == 202
+        resume = client.post(f"{url}/resume")
+        assert resume.status_code == 202
+    finally:
+        release.set()
+    assert read_events(client, regenerate.json()["job_id"])[-1]["stage"] == "done"
+    assert read_events(client, resume.json()["job_id"])[-1]["stage"] == "done"
+
+
+def test_resume_a_book_without_canceled_pages_is_409(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    assert client.post(f"/books/{book['id']}/resume").status_code == 409
+    assert client.post("/books/nope/resume").status_code == 404
+
+
+def test_cancel_a_queued_resume_leaves_the_pages(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+    save_pages(data_dir, book["id"], Page(index=1, status="canceled", failed_stage="image"))
+    release = block_jobs(client)
+    try:
+        job_id = client.post(f"/books/{book['id']}/resume").json()["job_id"]
+        assert client.post(f"/jobs/{job_id}/cancel").status_code == 202
+    finally:
+        release.set()
+    assert read_events(client, job_id)[-1]["stage"] == "canceled"
+    page = client.get(f"/books/{book['id']}").json()["pages"][0]
+    assert (page["status"], page["failed_stage"]) == ("canceled", "image")
+    assert client.delete(f"/books/{book['id']}").status_code == 204
+
+
+def test_cancel_a_queued_regenerate_leaves_the_page(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    before = client.get(f"/books/{book['id']}").json()["pages"][0]
+    release = block_jobs(client)
+    url = f"/books/{book['id']}/pages/1"
+    try:
+        job_id = client.post(f"{url}/regenerate", json={"target": "image"}).json()["job_id"]
+        assert client.post(f"/jobs/{job_id}/cancel").status_code == 202
+    finally:
+        release.set()
+    assert read_events(client, job_id)[-1]["stage"] == "canceled"
+    assert client.get(f"/books/{book['id']}").json()["pages"][0] == before
+    assert client.patch(url, json={"text": "犬が いました。"}).status_code == 200
+
+
+def test_cancel_a_running_book_sets_stop(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = create_book(client, page_count=3)
+    started = threading.Event()
+    seen: list[bool] = []
+
+    def waiting_generate(*args: object, stop: threading.Event, **kwargs: object) -> None:
+        started.set()
+        seen.append(stop.wait(TIMEOUT))
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr("ehon.api.routes_books.generate_book", waiting_generate)
+    job_id = client.post(f"/books/{book['id']}/generate").json()["job_id"]
+    assert started.wait(TIMEOUT)
+    assert client.post(f"/jobs/{job_id}/cancel").status_code == 202
+
+    assert read_events(client, job_id)[-1]["stage"] == "canceled"
+    assert seen == [True]
+    assert client.delete(f"/books/{book['id']}").status_code == 204
+
+
+def test_cancel_an_ended_job_is_409(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    job_id = make_pages(client, book["id"])["job_id"]
+    assert client.post(f"/jobs/{job_id}/cancel").status_code == 409
+
+
+def test_cancel_a_download_is_409(client: TestClient) -> None:
+    release = block_jobs(client)
+    try:
+        job_id = client.post("/models/download", json={"name": "image"}).json()["job_id"]
+        assert client.post(f"/jobs/{job_id}/cancel").status_code == 409
+    finally:
+        release.set()
+    assert read_events(client, job_id)[-1]["stage"] == "done"
+
+
+def test_cancel_unknown_job_is_404(client: TestClient) -> None:
+    assert client.post("/jobs/nope/cancel").status_code == 404
