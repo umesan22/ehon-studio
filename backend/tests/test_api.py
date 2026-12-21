@@ -1117,6 +1117,23 @@ def test_resume_while_a_page_is_made_is_409(client: TestClient, data_dir: Path) 
     assert read_events(client, first.json()["job_id"])[-1]["stage"] == "done"
 
 
+def test_resume_while_another_page_is_made_is_202(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    save_pages(data_dir, book["id"], Page(index=1, status="canceled", failed_stage="image"))
+    release = block_jobs(client)
+    try:
+        url = f"/books/{book['id']}"
+        regenerate = client.post(f"{url}/pages/2/regenerate", json={"target": "audio"})
+        assert regenerate.status_code == 202
+        resume = client.post(f"{url}/resume")
+        assert resume.status_code == 202
+    finally:
+        release.set()
+    assert read_events(client, regenerate.json()["job_id"])[-1]["stage"] == "done"
+    assert read_events(client, resume.json()["job_id"])[-1]["stage"] == "done"
+
+
 def test_resume_a_book_without_canceled_pages_is_409(client: TestClient) -> None:
     book = create_book(client, page_count=3)
     make_pages(client, book["id"])

@@ -184,14 +184,14 @@ def generate(book_id: str, state: State) -> JobResponse:
 def resume(book_id: str, state: State) -> JobResponse:
     """Queue the job that makes the "canceled" pages from where they stopped (resume_book).
 
-    409 when the book has no "canceled" page or a job of one of its pages is
+    409 when the book has no "canceled" page or a job of one of those pages is
     left. A job canceled while it waits leaves the pages as they are.
     """
     with _generate_lock:
         book = _book(state, book_id)
         with state.page_lock:
-            busy = any(key[0] == book_id for key in state.page_jobs)
             indexes = [page.index for page in book.pages if page.status == "canceled"]
+            busy = any(state.page_jobs[(book_id, index)] > 0 for index in indexes)
             if busy or not indexes:
                 raise HTTPException(status_code=409, detail="book has no page to resume")
             for index in indexes:
