@@ -6,13 +6,17 @@ that picture, so the main character looks the same across the pages.
 
 generate_book makes every page of a new book one stage at a time: the text of
 all the pages, then their readings, the pictures, the text layers and the
-audio. Each model is then loaded once for the whole book.
+audio. Each model is then loaded once for the whole book. resume_book makes the
+pages of a book that was stopped the same way, from the stage each page was
+stopped at.
 """
+
+import threading
 
 from ehon.models import prompts
 from ehon.models.base import BookPlan, ProgressFn
 from ehon.models.factory import Engines
-from ehon.pipeline.progress import PLAN_STAGE, STAGES, EventFn, ProgressTracker
+from ehon.pipeline.progress import PLAN_STAGE, STAGES, EventFn, ProgressTracker, Stage
 from ehon.reading.kana import kana_lines, kana_text
 from ehon.schemas import AgeRange, Book, Page
 from ehon.storage.books import REFERENCE_IMAGE, BookStore
@@ -49,12 +53,15 @@ def kana_plan(plan: BookPlan, age_range: AgeRange) -> BookPlan:
     )
 
 
-def plan_story(store: BookStore, engines: Engines, book: Book) -> BookPlan:
+def plan_story(
+    store: BookStore, engines: Engines, book: Book, on_progress: ProgressFn | None = None
+) -> BookPlan:
     """Decide the plan of ``book`` for its ``page_count`` pages and save it in book.json.
 
-    The reference picture is not drawn (draw_reference).
+    The reference picture is not drawn (draw_reference). Nothing is saved when
+    ``on_progress`` raises.
     """
-    plan = engines.story.plan_book(book.request_text, book.age_range, book.page_count)
+    plan = engines.story.plan_book(book.request_text, book.age_range, book.page_count, on_progress)
     plan = kana_plan(plan, book.age_range)
     book.title = plan.title
     book.character_sheet = plan.character_sheet
@@ -88,7 +95,12 @@ def plan_book(store: BookStore, engines: Engines, book: Book, on_progress: Progr
     if book.character_sheet:
         prompt = prompts.reference_prompt(book.character_sheet)
     else:
-        prompt = plan_story(store, engines, book).reference_prompt
+
+        def on_text(done: int, units: int) -> None:
+            # Within PLAN_UNITS, so the progress does not go back at on_progress(PLAN_UNITS).
+            on_progress(PLAN_UNITS * min(done, units) // units if units > 0 else 0, total)
+
+        prompt = plan_story(store, engines, book, on_text).reference_prompt
     on_progress(PLAN_UNITS, total)
 
     def on_step(done: int, steps: int) -> None:
@@ -105,6 +117,7 @@ def generate_book(
     store: BookStore | None = None,
     engines: Engines | None = None,
     on_event: EventFn | None = None,
+    stop: threading.Event | None = None,
 ) -> Book:
     """Make every page of a saved book, one stage at a time over all the pages.
 
@@ -119,17 +132,14 @@ def generate_book(
     fails at "image". The job ends with a "done" event when at least one page is
     done; otherwise a "failed" event is sent and StageError is raised.
 
+    When ``stop`` is set, every page that is not failed is saved as "done" if all
+    its stages are finished, else as "canceled" with the first stage it did not
+    finish ("plan" when the plan was not finished). A "canceled" event is sent and
+    Canceled is raised.
+
     Raises ValueError when the book has a page that is not pending.
     """
-    # pipeline/page.py imports this module for the plan of a page made by itself.
-    from ehon.pipeline.page import (
-        PageRun,
-        StageError,
-        attempt_stage,
-        defaults,
-        load_book,
-        stages_for,
-    )
+    from ehon.pipeline.page import defaults, load_book, stages_for
 
     store, engines = defaults(store, engines)
     book = load_book(store, book_id)
@@ -138,62 +148,190 @@ def generate_book(
     book.pages = [Page(index=i, narration=book.narration) for i in range(1, book.page_count + 1)]
     for page in book.pages:
         store.save_page(book.id, page)
-
     page_stages = stages_for(STAGES, book.narration)
-    tracker = ProgressTracker((PLAN_STAGE, *page_stages), on_event, pages=book.page_count)
-    runs = [PageRun(store, engines, book, page, tracker) for page in book.pages]
+    return _make_pages(
+        store,
+        engines,
+        book,
+        {page.index: page_stages for page in book.pages},
+        plan_first=True,
+        on_event=on_event,
+        stop=stop,
+    )
 
-    def fail_all(pages: list[Page], error: StageError) -> None:
-        for page in pages:
-            page.status = "failed"
-            page.failed_stage = error.stage
-            store.save_page(book.id, page)
 
-    try:
-        plan = attempt_stage(tracker, PLAN_STAGE, lambda _: plan_story(store, engines, book))
-    except StageError as error:
-        fail_all(book.pages, error)
-        tracker.failed(error.stage, str(error.__cause__))
-        raise
+def resume_stages(page: Page) -> tuple[Stage, ...]:
+    """The stages of a "canceled" page, from the one it was stopped at to the last.
 
-    first_error: StageError | None = None
-    for stage in page_stages:
-        if all(page.status == "failed" for page in book.pages):
-            break
-        if stage == "image":
-            try:
-                attempt_stage(
-                    tracker,
-                    "image",
-                    lambda on_progress: draw_reference(
-                        store, engines, book, plan.reference_prompt, on_progress
-                    ),
-                    loading=True,
-                )
-            except StageError as error:
-                fail_all([p for p in book.pages if p.status != "failed"], error)
-                first_error = first_error or error
-                break
-        first = True
+    A page stopped at "plan" starts from "story", or from "image" when it has a
+    text and an image prompt already, as a page whose picture was being made
+    again: its text, maybe edited, is kept. The audio is left out of a page
+    without narration, unless the page was stopped while its audio was made.
+    """
+    stopped = page.failed_stage
+    if stopped == PLAN_STAGE and page.text.strip() and page.image_prompt.strip():
+        stopped = "image"
+    first = STAGES.index(stopped) if stopped in STAGES else 0
+    stages = STAGES[first:]
+    if not page.narration and stopped != "tts":
+        stages = tuple(s for s in stages if s != "tts")
+    return stages
+
+
+def resume_book(
+    book_id: str,
+    *,
+    store: BookStore | None = None,
+    engines: Engines | None = None,
+    on_event: EventFn | None = None,
+    stop: threading.Event | None = None,
+) -> Book:
+    """Make the "canceled" pages of a saved book from the stage each was stopped at.
+
+    The pages are made like in generate_book, one stage at a time over all the
+    pages, each from its own stage (resume_stages) to the last one. The book is
+    planned first when it has no plan yet, and the reference picture is drawn at
+    the start of the "image" stage when it is missing. Failures and ``stop`` are
+    handled like in generate_book. The other pages are not changed.
+
+    Raises ValueError when the book has no "canceled" page.
+    """
+    from ehon.pipeline.page import defaults, load_book
+
+    store, engines = defaults(store, engines)
+    book = load_book(store, book_id)
+    pages = [page for page in book.pages if page.status == "canceled"]
+    if not pages:
+        raise ValueError(f"book {book_id!r} has no canceled page")
+    page_stages = {page.index: resume_stages(page) for page in pages}
+    # Shown as being made from the start, not only when their first stage comes.
+    for page in pages:
+        page.status = "running"
+        page.failed_stage = None
+        store.save_page(book.id, page)
+    return _make_pages(
+        store,
+        engines,
+        book,
+        page_stages,
+        plan_first=not book.character_sheet,
+        on_event=on_event,
+        stop=stop,
+    )
+
+
+def _make_pages(
+    store: BookStore,
+    engines: Engines,
+    book: Book,
+    page_stages: dict[int, tuple[Stage, ...]],
+    *,
+    plan_first: bool,
+    on_event: EventFn | None,
+    stop: threading.Event | None,
+) -> Book:
+    """Run ``page_stages`` (stages of each page index) one stage at a time over the pages.
+
+    With ``plan_first``, the book is planned before them. The reference picture is
+    drawn before the first picture when the book has none.
+    """
+    # pipeline/page.py imports this module for the plan of a page made by itself.
+    from ehon.pipeline.page import Canceled, PageRun, StageError, attempt_stage
+
+    stages = tuple(s for s in STAGES if any(s in st for st in page_stages.values()))
+    tracker = ProgressTracker(
+        (PLAN_STAGE, *stages) if plan_first else stages, on_event, pages=book.page_count
+    )
+    runs = [
+        PageRun(store, engines, book, page, tracker, stop)
+        for page in book.pages
+        if page.index in page_stages
+    ]
+    left = {run.page.index: list(page_stages[run.page.index]) for run in runs}
+
+    def fail_all(error: StageError) -> None:
+        for run in runs:
+            if run.page.status != "failed":
+                run.page.status = "failed"
+                run.page.failed_stage = error.stage
+                run.save()
+
+    def cancel_all(stage: Stage) -> None:
         for run in runs:
             if run.page.status == "failed":
                 continue
-            if run.page.status == "pending":
-                run.page.status = "running"
+            stages_left = left[run.page.index]
+            if not stages_left:
+                run.page.status = "done"
                 run.save()
-            try:
-                # The model of the stage is loaded once, before its first page.
-                run.run_stage(stage, show_loading=first and stage != "image")
-            except StageError as error:
-                first_error = first_error or error
-            first = False
+            else:
+                run.cancel(PLAN_STAGE if stage == PLAN_STAGE else stages_left[0])
+        tracker.canceled(stage)
 
-    for page in book.pages:
-        if page.status != "failed":
-            page.status = "done"
-            store.save_page(book.id, page)
-    failed = [page.index for page in book.pages if page.status == "failed"]
-    if first_error is not None and len(failed) == len(book.pages):
+    reference_prompt = (
+        prompts.reference_prompt(book.character_sheet) if book.character_sheet else ""
+    )
+    first_error: StageError | None = None
+    try:
+        if plan_first:
+            try:
+                plan = attempt_stage(
+                    tracker,
+                    PLAN_STAGE,
+                    lambda on_progress: plan_story(store, engines, book, on_progress),
+                    stop=stop,
+                )
+            except StageError as error:
+                fail_all(error)
+                tracker.failed(error.stage, str(error.__cause__))
+                raise
+            reference_prompt = plan.reference_prompt
+
+        for stage in stages:
+            todo = [
+                r for r in runs if r.page.status != "failed" and left[r.page.index][:1] == [stage]
+            ]
+            if not todo:
+                continue
+            if stage == "image" and book.reference_image is None:
+                try:
+                    attempt_stage(
+                        tracker,
+                        "image",
+                        lambda on_progress: draw_reference(
+                            store, engines, book, reference_prompt, on_progress
+                        ),
+                        loading=True,
+                        stop=stop,
+                    )
+                except StageError as error:
+                    fail_all(error)
+                    first_error = first_error or error
+                    break
+            first = True
+            for run in todo:
+                if run.page.status != "running":
+                    run.page.status = "running"
+                    run.page.failed_stage = None
+                    run.save()
+                try:
+                    # The model of the stage is loaded once, before its first page.
+                    run.run_stage(stage, show_loading=first and stage != "image")
+                except StageError as error:
+                    first_error = first_error or error
+                else:
+                    left[run.page.index].pop(0)
+                first = False
+    except Canceled as canceled:
+        cancel_all(canceled.stage)
+        raise
+
+    for run in runs:
+        if run.page.status != "failed":
+            run.page.status = "done"
+            run.save()
+    failed = [run.page.index for run in runs if run.page.status == "failed"]
+    if first_error is not None and len(failed) == len(runs):
         tracker.failed(first_error.stage, str(first_error.__cause__))
         raise first_error
     message = "、".join(f"{i}ページ目" for i in failed)

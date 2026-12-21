@@ -51,7 +51,15 @@ def write_silent_wav(out: Path, seconds: int, sample_rate: int) -> Path:
 class FakeStoryEngine:
     """Returns a fixed plan with ``page_count`` synopsis lines and a fixed page text."""
 
-    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+    def plan_book(
+        self,
+        request_text: str,
+        age_range: AgeRange,
+        page_count: int,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        if on_progress is not None:
+            on_progress(1, 1)
         return BookPlan(
             title="コンと どんぐり",
             character_sheet="a small orange fox named Kon with a green scarf",

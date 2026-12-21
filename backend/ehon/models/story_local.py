@@ -32,6 +32,10 @@ MAX_CHARS_FACTOR = 2
 # Characters of the output besides the page text (JSON keys and the image prompt).
 # Used only to report progress.
 PAGE_EXTRA_OUTPUT_CHARS = 400
+# Expected characters of a plan: the title, the character sheet and the marks,
+# then one synopsis line per page. Used only to report progress.
+PLAN_OUTPUT_CHARS = 400
+PLAN_OUTPUT_CHARS_PER_PAGE = 60
 
 
 class GenerateText(Protocol):
@@ -304,23 +308,47 @@ class LocalStoryEngine:
             return usable
         raise StoryError(f"文章生成の出力を使えませんでした: {reason}")
 
-    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+    def plan_book(
+        self,
+        request_text: str,
+        age_range: AgeRange,
+        page_count: int,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
         """Decide the title, the main character and a synopsis of ``page_count`` lines.
 
         The kinds and the color of the marks and the sound of the name are picked
         here for each book. A retry is asked with the same user message, so it keeps
         them.
+
+        Progress is (characters generated, expected characters of the output), as
+        in write_page. An exception raised by ``on_progress`` stops the plan.
         """
         mark_kinds = self._rng.sample(prompts.MARK_KINDS, prompts.PLAN_MARKS)
         mark_color = self._rng.choice(prompts.MARK_COLORS)
         name_style = self._rng.choice(prompts.NAME_STYLES)
-        return self._ask(
+        total = PLAN_OUTPUT_CHARS + PLAN_OUTPUT_CHARS_PER_PAGE * page_count
+        done = 0
+
+        def on_token(piece: str) -> None:
+            nonlocal done
+            done += len(piece)
+            if on_progress is not None:
+                on_progress(min(done, total), total)
+
+        def make_on_token() -> Callable[[str], None] | None:
+            return on_token if on_progress is not None else None
+
+        plan = self._ask(
             prompts.plan_system_prompt(age_range, page_count),
             prompts.plan_user_prompt(request_text, age_range, mark_kinds, mark_color, name_style),
             PLAN_MAX_NEW_TOKENS,
             lambda output: _parse_plan(output, page_count),
-            lambda: None,
+            make_on_token,
         )
+        if on_progress is not None:
+            on_progress(total, total)
+        return plan
 
     def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
         """Write the text and the image prompt of one page.

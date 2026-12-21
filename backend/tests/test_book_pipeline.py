@@ -1,7 +1,9 @@
 import json
+import threading
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,8 +14,21 @@ from ehon.models import prompts
 from ehon.models.base import BookPlan, PageDraft, ProgressFn
 from ehon.models.factory import Engines
 from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
-from ehon.pipeline.book import generate_book, reference_seed
-from ehon.pipeline.page import StageError, generate_page, page_seed, regenerate_page
+from ehon.pipeline.book import (
+    PLAN_UNITS,
+    REFERENCE_UNITS,
+    generate_book,
+    reference_seed,
+    resume_book,
+    resume_stages,
+)
+from ehon.pipeline.page import (
+    Canceled,
+    StageError,
+    generate_page,
+    page_seed,
+    regenerate_page,
+)
 from ehon.pipeline.progress import PLAN_SHARE, ProgressEvent, stage_shares
 from ehon.schemas import AgeRange, ArtStyle, Aspect, Book, Page
 from ehon.storage.books import REFERENCE_IMAGE, BookStore
@@ -26,9 +41,15 @@ class RecordingStoryEngine(FakeStoryEngine):
         self.plans = 0
         self.books: list[Book] = []
 
-    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+    def plan_book(
+        self,
+        request_text: str,
+        age_range: AgeRange,
+        page_count: int,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
         self.plans += 1
-        return super().plan_book(request_text, age_range, page_count)
+        return super().plan_book(request_text, age_range, page_count, on_progress)
 
     def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
         self.books.append(book)
@@ -146,8 +167,14 @@ def test_plan_is_saved_in_book_json(tmp_path: Path) -> None:
 class KanjiPlanStoryEngine(RecordingStoryEngine):
     """Plans a book with kanji in its title, character name and synopsis."""
 
-    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
-        plan = super().plan_book(request_text, age_range, page_count)
+    def plan_book(
+        self,
+        request_text: str,
+        age_range: AgeRange,
+        page_count: int,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        plan = super().plan_book(request_text, age_range, page_count, on_progress)
         return plan.model_copy(
             update={
                 "title": "森の 花",
@@ -383,12 +410,18 @@ class LoggedStoryEngine(RecordingStoryEngine):
         self.log = log
         self.plan_failures = plan_failures
 
-    def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+    def plan_book(
+        self,
+        request_text: str,
+        age_range: AgeRange,
+        page_count: int,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
         self.log.calls.append("plan")
         if self.plans < self.plan_failures:
             self.plans += 1
             raise RuntimeError("no usable plan")
-        return super().plan_book(request_text, age_range, page_count)
+        return super().plan_book(request_text, age_range, page_count, on_progress)
 
     def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
         self.log.calls.append(f"story {page_index}")
@@ -617,11 +650,17 @@ def test_generate_book_saves_pending_pages_first(tmp_path: Path) -> None:
     seen: list[list[str]] = []
 
     class PeekingStoryEngine(RecordingStoryEngine):
-        def plan_book(self, request_text: str, age_range: AgeRange, page_count: int) -> BookPlan:
+        def plan_book(
+            self,
+            request_text: str,
+            age_range: AgeRange,
+            page_count: int,
+            on_progress: ProgressFn | None = None,
+        ) -> BookPlan:
             saved = store.get(book_id)
             assert saved is not None
             seen.append([p.status for p in saved.pages])
-            return super().plan_book(request_text, age_range, page_count)
+            return super().plan_book(request_text, age_range, page_count, on_progress)
 
     generate_book(book_id, store=store, engines=make_engines(PeekingStoryEngine()))
 
@@ -713,3 +752,352 @@ def test_a_page_of_a_book_without_a_reference_keeps_its_plan(tmp_path: Path) -> 
 
 def logged_engines_with(log: CallLog, image: LoggedImageEngine) -> Engines:
     return Engines(story=LoggedStoryEngine(log), image=image, tts=LoggedTTSEngine(log))
+
+
+# Stopping and going on from where the pages stopped
+
+
+class StopAt(list[str]):
+    """A call log that sets ``stop`` when the call ``label`` is made.
+
+    The engine goes on with the call, so the next progress report sees ``stop``.
+    """
+
+    def __init__(self, label: str, stop: threading.Event) -> None:
+        super().__init__()
+        self.label = label
+        self.stop = stop
+
+    def append(self, call: str) -> None:
+        super().append(call)
+        if call == self.label:
+            self.stop.set()
+
+
+def stopping_engines(label: str) -> tuple[Engines, CallLog, threading.Event]:
+    stop = threading.Event()
+    log = CallLog(calls=StopAt(label, stop))
+    return logged_engines(log), log, stop
+
+
+def statuses(store: BookStore, book_id: str) -> list[tuple[str, str | None]]:
+    saved = store.get(book_id)
+    assert saved is not None
+    return [(p.status, p.failed_stage) for p in saved.pages]
+
+
+def test_a_book_stopped_in_a_picture_keeps_the_stage_of_each_page(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    engines, log, stop = stopping_engines("image page_002.png")
+    events: list[ProgressEvent] = []
+
+    with pytest.raises(Canceled):
+        generate_book(book_id, store=store, engines=engines, on_event=events.append, stop=stop)
+
+    assert statuses(store, book_id) == [
+        ("canceled", "textlayer"),
+        ("canceled", "image"),
+        ("canceled", "image"),
+    ]
+    assert (events[-1].stage, events[-1].label, events[-1].message) == (
+        "canceled",
+        "やめました",
+        "image: ",
+    )
+    assert "image page_003.png" not in log.calls
+
+
+def test_resume_book_makes_each_page_from_where_it_stopped(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    engines, _, stop = stopping_engines("image page_002.png")
+    with pytest.raises(Canceled):
+        generate_book(book_id, store=store, engines=engines, stop=stop)
+    log = CallLog()
+    events: list[ProgressEvent] = []
+
+    resume_book(book_id, store=store, engines=logged_engines(log), on_event=events.append)
+
+    assert log.calls == [
+        "image page_002.png",
+        "image page_003.png",
+        "tts page_001.wav",
+        "tts page_002.wav",
+        "tts page_003.wav",
+    ]
+    assert statuses(store, book_id) == [("done", None)] * 3
+    saved = store.get(book_id)
+    assert saved is not None
+    assert all(p.image_with_text and p.audio for p in saved.pages)
+    assert events[-1].stage == "done"
+    percents = [e.overall_percent for e in events]
+    assert percents == sorted(percents)
+
+
+def test_a_book_stopped_in_the_last_stage_keeps_its_finished_pages(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    engines, _, stop = stopping_engines("tts page_002.wav")
+
+    with pytest.raises(Canceled):
+        generate_book(book_id, store=store, engines=engines, stop=stop)
+
+    assert statuses(store, book_id) == [("done", None), ("canceled", "tts"), ("canceled", "tts")]
+    log = CallLog()
+    resume_book(book_id, store=store, engines=logged_engines(log))
+    assert log.calls == ["tts page_002.wav", "tts page_003.wav"]
+    assert statuses(store, book_id) == [("done", None)] * 3
+
+
+def test_a_book_stopped_in_its_story_is_not_planned_again(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    engines, _, stop = stopping_engines("story 1")
+
+    with pytest.raises(Canceled):
+        generate_book(book_id, store=store, engines=engines, stop=stop)
+
+    assert statuses(store, book_id) == [("canceled", "story")] * 3
+    log = CallLog()
+    resume_book(book_id, store=store, engines=logged_engines(log))
+    assert log.calls[:2] == ["story 1", "story 2"]
+    assert "plan" not in log.calls
+    assert "image reference.png" in log.calls
+    assert statuses(store, book_id) == [("done", None)] * 3
+
+
+def test_a_book_stopped_before_its_plan_is_planned_when_it_goes_on(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    for index in range(1, 4):
+        store.save_page(book_id, Page(index=index, status="canceled", failed_stage="plan"))
+    log = CallLog()
+
+    resume_book(book_id, store=store, engines=logged_engines(log))
+
+    assert log.calls[:3] == ["plan", "story 1", "story 2"]
+    assert statuses(store, book_id) == [("done", None)] * 3
+    saved = store.get(book_id)
+    assert saved is not None
+    assert saved.title and saved.reference_image == REFERENCE_IMAGE
+
+
+def test_resume_book_leaves_the_other_pages(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    engines, _, stop = stopping_engines("tts page_002.wav")
+    with pytest.raises(Canceled):
+        generate_book(book_id, store=store, engines=engines, stop=stop)
+    saved = store.get(book_id)
+    assert saved is not None
+    third = saved.pages[2].model_copy(update={"status": "failed", "failed_stage": "tts"})
+    store.save_page(book_id, third)
+    log = CallLog()
+
+    resume_book(book_id, store=store, engines=logged_engines(log))
+
+    assert log.calls == ["tts page_002.wav"]
+    assert statuses(store, book_id) == [("done", None), ("done", None), ("failed", "tts")]
+
+
+def test_resume_book_without_a_canceled_page(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    generate_book(book_id, store=store, engines=make_engines())
+
+    with pytest.raises(ValueError, match="no canceled page"):
+        resume_book(book_id, store=store, engines=make_engines())
+
+
+def test_a_page_made_again_and_stopped_is_canceled(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    generate_book(book_id, store=store, engines=make_engines())
+    engines, _, stop = stopping_engines("image page_002.png")
+    events: list[ProgressEvent] = []
+
+    with pytest.raises(Canceled):
+        regenerate_page(
+            book_id, 2, "image", store=store, engines=engines, on_event=events.append, stop=stop
+        )
+
+    assert statuses(store, book_id)[1] == ("canceled", "image")
+    assert events[-1].stage == "canceled"
+    log = CallLog()
+    resume_book(book_id, store=store, engines=logged_engines(log))
+    assert log.calls == ["image page_002.png", "tts page_002.wav"]
+    assert statuses(store, book_id) == [("done", None)] * 3
+
+
+def test_a_stage_that_fails_because_it_was_stopped_is_not_tried_again(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    generate_book(book_id, store=store, engines=make_engines())
+    stop = threading.Event()
+    log = CallLog()
+
+    class WrappingImageEngine(LoggedImageEngine):
+        def generate(self, *args: Any, **kwargs: Any) -> Path:
+            self.log.calls.append("image")
+            stop.set()
+            # Like a library that turns the error of its callback into its own.
+            raise RuntimeError("callback failed")
+
+    engines = logged_engines_with(log, WrappingImageEngine(log=log))
+    with pytest.raises(Canceled):
+        regenerate_page(book_id, 1, "image", store=store, engines=engines, stop=stop)
+    assert log.calls == ["image"]
+    assert statuses(store, book_id)[0] == ("canceled", "image")
+
+
+@pytest.mark.parametrize(
+    ("narration", "stopped", "text", "image_prompt", "stages"),
+    [
+        (True, "plan", "", "", ("story", "reading", "image", "textlayer", "tts")),
+        (True, "image", "", "", ("image", "textlayer", "tts")),
+        (False, "image", "", "", ("image", "textlayer")),
+        (False, "tts", "", "", ("tts",)),
+        # A picture made again and stopped in the plan keeps its text.
+        (True, "plan", "きつねが いました。", "a fox", ("image", "textlayer", "tts")),
+        (
+            True,
+            "plan",
+            "きつねが いました。",
+            " ",
+            ("story", "reading", "image", "textlayer", "tts"),
+        ),
+        (True, "plan", "", "a fox", ("story", "reading", "image", "textlayer", "tts")),
+    ],
+)
+def test_resume_stages(
+    narration: bool, stopped: str, text: str, image_prompt: str, stages: tuple[str, ...]
+) -> None:
+    page = Page(
+        index=1,
+        narration=narration,
+        status="canceled",
+        failed_stage=stopped,
+        text=text,
+        image_prompt=image_prompt,
+    )
+    assert resume_stages(page) == stages
+
+
+def test_a_picture_stopped_in_the_plan_goes_on_without_writing_the_text_again(
+    tmp_path: Path,
+) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    store.save_page(book.id, Page(index=1, text="いぬが いました。", image_prompt="a dog"))
+    stop = threading.Event()
+    with pytest.raises(Canceled):
+        regenerate_page(
+            book.id,
+            1,
+            "image",
+            store=store,
+            engines=make_engines(StoppingPlanEngine(stop)),
+            stop=stop,
+        )
+    log = CallLog()
+
+    resume_book(book.id, store=store, engines=logged_engines(log))
+
+    assert log.calls == ["plan", "image reference.png", "image page_001.png", "tts page_001.wav"]
+    saved = store.get(book.id)
+    assert saved is not None
+    assert (saved.pages[0].status, saved.pages[0].text) == ("done", "いぬが いました。")
+
+
+class StoppingPlanEngine(RecordingStoryEngine):
+    """Sets ``stop`` at the first progress report of the plan, then reports more."""
+
+    def __init__(self, stop: threading.Event) -> None:
+        super().__init__()
+        self.stop = stop
+        self.finished = False
+
+    def plan_book(
+        self,
+        request_text: str,
+        age_range: AgeRange,
+        page_count: int,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        assert on_progress is not None
+        on_progress(1, 4)
+        self.stop.set()
+        on_progress(2, 4)
+        self.finished = True
+        return super().plan_book(request_text, age_range, page_count, on_progress)
+
+
+def test_a_book_stopped_in_its_plan_saves_no_plan(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    stop = threading.Event()
+    story = StoppingPlanEngine(stop)
+    events: list[ProgressEvent] = []
+
+    with pytest.raises(Canceled):
+        generate_book(
+            book_id, store=store, engines=make_engines(story), on_event=events.append, stop=stop
+        )
+
+    assert not story.finished
+    assert statuses(store, book_id) == [("canceled", "plan")] * 3
+    saved = store.get(book_id)
+    assert saved is not None
+    assert (saved.title, saved.character_sheet, saved.synopsis) == ("", "", "")
+    assert (events[-1].stage, events[-1].message) == ("canceled", "plan: ")
+
+
+def test_a_page_stopped_in_its_plan_is_canceled_at_plan(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    store.save_page(book.id, Page(index=1, text="きつねが いました。", image_prompt="a fox"))
+    stop = threading.Event()
+    story = StoppingPlanEngine(stop)
+
+    with pytest.raises(Canceled):
+        regenerate_page(book.id, 1, "image", store=store, engines=make_engines(story), stop=stop)
+
+    assert not story.finished
+    assert statuses(store, book.id) == [("canceled", "plan")]
+    saved = store.get(book.id)
+    assert saved is not None
+    assert (saved.title, saved.character_sheet) == ("", "")
+
+
+class SteppedPlanEngine(RecordingStoryEngine):
+    """Reports the plan in four steps."""
+
+    def plan_book(
+        self,
+        request_text: str,
+        age_range: AgeRange,
+        page_count: int,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        assert on_progress is not None
+        for done in range(1, 5):
+            on_progress(done, 4)
+        return super().plan_book(request_text, age_range, page_count)
+
+
+def test_the_plan_of_a_page_reports_its_text_within_its_own_units(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    events: list[ProgressEvent] = []
+
+    make_pages(store, make_engines(SteppedPlanEngine()), 1, events)
+
+    plan = [e.stage_percent for e in events if e.stage == "plan"]
+    # The text of the plan takes PLAN_UNITS of PLAN_UNITS + REFERENCE_UNITS, then the
+    # reference picture the rest.
+    share = 100 * PLAN_UNITS // (PLAN_UNITS + REFERENCE_UNITS)
+    assert plan[:5] == [0, share // 4, share // 2, share * 3 // 4, share]
+    assert plan == sorted(plan)
+    assert plan[-1] == 100
+    overall = [e.overall_percent for e in events]
+    assert overall == sorted(overall)

@@ -7,9 +7,15 @@ with the same stages, one stage at a time over all the pages.
 The page is saved after every stage, so a stage can be made again without the
 stages before it. A failed stage is tried once more; when it fails again, the
 page is saved with status "failed" and the name of the stage.
+
+A job can be stopped through a ``stop`` event: it is checked before each stage
+and at each progress report of a stage, and Canceled is raised when it is set.
+A page stopped before its last stage is saved with status "canceled" and the
+first stage it did not finish.
 """
 
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -50,6 +56,20 @@ class StageError(RuntimeError):
         self.stage = stage
 
 
+class Canceled(Exception):
+    """The job was stopped before ``stage`` was finished."""
+
+    def __init__(self, stage: Stage) -> None:
+        super().__init__(f"canceled before {stage} was finished")
+        self.stage = stage
+
+
+def check_stop(stop: threading.Event | None, stage: Stage) -> None:
+    """Raise Canceled when ``stop`` is set."""
+    if stop is not None and stop.is_set():
+        raise Canceled(stage)
+
+
 def page_seed(book_id: str, index: int) -> int:
     """Seed of a page's picture, different from the reference picture's int(book_id, 16)."""
     return int(book_id, 16) + index + 1
@@ -65,20 +85,34 @@ def attempt_stage[T](
     *,
     page: int | None = None,
     loading: bool = False,
+    stop: threading.Event | None = None,
 ) -> T:
     """Run ``step`` of ``stage``, once more when it fails, reporting its progress.
 
     ``page`` is the page given to the tracker. With ``loading``, each try first
     shows that the model of the stage is being loaded. Raises StageError when
-    both tries fail.
+    both tries fail, and Canceled, without trying again, when ``stop`` is set
+    before the stage or at one of its progress reports.
     """
+
+    def on_progress(done: int, total: int) -> None:
+        check_stop(stop, stage)
+        tracker.update(stage, done, total, page)
+
     for attempt in range(1, MAX_ATTEMPTS + 1):
+        check_stop(stop, stage)
         tracker.start(stage, page)
         if loading:
             tracker.loading(stage, page)
         try:
-            result = step(lambda done, total: tracker.update(stage, done, total, page))
+            result = step(on_progress)
+        except Canceled:
+            raise
         except Exception as error:
+            if stop is not None and stop.is_set():
+                # The stage may have failed because it was stopped, as by a library
+                # that wraps the error of a progress report.
+                raise Canceled(stage) from error
             if attempt < MAX_ATTEMPTS:
                 logger.warning("%s stage failed, trying once more: %s", stage, error)
                 continue
@@ -98,6 +132,7 @@ class PageRun:
     book: Book
     page: Page
     tracker: ProgressTracker
+    stop: threading.Event | None = None
 
     def save(self) -> None:
         self.store.save_page(self.book.id, self.page)
@@ -107,6 +142,8 @@ class PageRun:
 
         When it fails twice, the page is saved as failed and StageError is raised.
         ``show_loading`` shows the loading of the stage's model, if it has one.
+        When the job is stopped, Canceled is raised and the page is not saved:
+        the caller decides its status.
         """
         step = _STAGE_FUNCTIONS[stage]
         try:
@@ -116,12 +153,19 @@ class PageRun:
                 lambda on_progress: step(self, on_progress),
                 page=self.page.index,
                 loading=show_loading and stage in _MODEL_STAGES,
+                stop=self.stop,
             )
         except StageError:
             self.page.status = "failed"
             self.page.failed_stage = stage
             self.save()
             raise
+        self.save()
+
+    def cancel(self, stage: Stage) -> None:
+        """Save the page as stopped before ``stage`` was finished."""
+        self.page.status = "canceled"
+        self.page.failed_stage = stage
         self.save()
 
     def run(self, stages: tuple[Stage, ...]) -> Page:
@@ -133,6 +177,10 @@ class PageRun:
                 self.run_stage(stage)
             except StageError as error:
                 self.tracker.failed(error.stage, str(error.__cause__))
+                raise
+            except Canceled as canceled:
+                self.cancel(canceled.stage)
+                self.tracker.canceled(canceled.stage)
                 raise
         self.page.status = "done"
         self.save()
@@ -320,6 +368,7 @@ def regenerate_page(
     store: BookStore | None = None,
     engines: Engines | None = None,
     on_event: EventFn | None = None,
+    stop: threading.Event | None = None,
 ) -> Page:
     """Make part of a saved page again.
 
@@ -335,6 +384,9 @@ def regenerate_page(
     A page without text, or ``image`` on a page without an image prompt, is made
     with every stage (_effective_target). ``audio`` then still adds the audio to a
     page without narration.
+
+    When ``stop`` is set, the page is saved as "canceled" with the first stage it
+    did not finish, and Canceled is raised.
     """
     store, engines = defaults(store, engines)
     book = load_book(store, book_id)
@@ -345,5 +397,5 @@ def regenerate_page(
     if target != "audio":
         stages = stages_for(stages, page.narration)
     stages = _with_plan(book, stages)
-    run = PageRun(store, engines, book, page, ProgressTracker(stages, on_event))
+    run = PageRun(store, engines, book, page, ProgressTracker(stages, on_event), stop)
     return run.run(stages)

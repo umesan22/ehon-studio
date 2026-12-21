@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 AgeRange = Literal["0-2", "3-5", "6-8", "9-11", "12+"]
 ArtStyle = Literal["watercolor", "crayon", "colored_pencil", "paper_cutout", "anime", "oil"]
-PageStatus = Literal["pending", "running", "done", "failed"]
+PageStatus = Literal["pending", "running", "done", "failed", "canceled"]
 Aspect = Literal["landscape", "portrait"]
 IMAGE_SIZES: dict[Aspect, tuple[int, int]] = {"landscape": (1024, 768), "portrait": (768, 1024)}
 DEFAULT_PAGE_COUNT = 5
@@ -35,7 +35,8 @@ class Page(BaseModel):
     audio: str | None = None
     tts_engine: str | None = None
     status: PageStatus = "pending"
-    # The pipeline stage that failed, such as "image", when status is "failed".
+    # The pipeline stage that failed, such as "image", when status is "failed", or the
+    # first stage that was not finished when status is "canceled".
     failed_stage: str | None = None
 
 
@@ -63,7 +64,7 @@ class Book(BaseModel):
     pages: list[Page] = Field(default_factory=list)
 
 
-BookStatus = Literal["making", "done", "failed"]
+BookStatus = Literal["making", "done", "failed", "canceled"]
 
 
 class BookSummary(BaseModel):
@@ -88,6 +89,8 @@ class BookSummary(BaseModel):
         status: BookStatus
         if not statuses or statuses & {"pending", "running"}:
             status = "making"
+        elif "canceled" in statuses:
+            status = "canceled"
         elif "failed" in statuses:
             status = "failed"
         else:
