@@ -86,6 +86,26 @@ export async function generateBook(bookId: string): Promise<JobResponse> {
   return (await response.json()) as JobResponse
 }
 
+export async function resumeBook(bookId: string): Promise<JobResponse> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/resume`, {
+    method: 'POST',
+  })
+  if (!response.ok) {
+    throw new ApiError(`POST /books/${bookId}/resume failed: ${response.status}`, response.status)
+  }
+  return (await response.json()) as JobResponse
+}
+
+// A queued job ends at once; a running one ends with a canceled event when it stops.
+export async function cancelJob(jobId: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST',
+  })
+  if (!response.ok) {
+    throw new ApiError(`POST /jobs/${jobId}/cancel failed: ${response.status}`, response.status)
+  }
+}
+
 export async function deleteBook(bookId: string): Promise<void> {
   const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}`, {
     method: 'DELETE',

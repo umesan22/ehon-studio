@@ -115,6 +115,16 @@ describe('ProgressPanel', () => {
     expect(source.closed).toBe(true)
   })
 
+  it('has no やめる once the job is done', () => {
+    renderPanel()
+    const source = lastSource()
+    expect(screen.getByRole('button', { name: 'やめる' })).toBeDefined()
+
+    source.emit({ stage: 'done', label: 'できあがりました', stage_percent: 100, overall_percent: 100 })
+
+    expect(screen.queryByRole('button', { name: 'やめる' })).toBeNull()
+  })
+
   it.each([
     ['story', 'おはなし作りで止まりました'],
     ['reading', '読み方の確認で止まりました'],
@@ -334,5 +344,60 @@ describe('ProgressPanel', () => {
     expect(screen.getByText('主人公作りで止まりました')).toBeDefined()
     expect(screen.queryByRole('button', { name: 'もう一度' })).toBeNull()
     expect(onFailed).toHaveBeenCalledTimes(1)
+  })
+
+  it('cancels the job on やめる and shows that it stopped when canceled arrives', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 202 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const onDone = vi.fn<() => void>()
+    const onCanceled = vi.fn<() => void>()
+    render(<ProgressPanel bookId="b1" jobId="j1" onDone={onDone} onCanceled={onCanceled} />)
+    const source = lastSource()
+    source.emit({ stage: 'image', label: '絵を描いています', stage_percent: 50, overall_percent: 40 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'やめる' }))
+
+    const button = await screen.findByRole('button', { name: 'やめています' })
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe(`${API_BASE}/jobs/j1/cancel`)
+    expect(init?.method).toBe('POST')
+    expect(onCanceled).not.toHaveBeenCalled()
+
+    source.emit({ stage: 'canceled', label: 'やめました', overall_percent: 40, message: 'image: ' })
+
+    expect(screen.getByText('やめました')).toBeDefined()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(source.closed).toBe(true)
+    expect(onCanceled).toHaveBeenCalledTimes(1)
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('lets やめる be pressed again when the server does not cancel', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 500 })))
+    renderPanel()
+
+    fireEvent.click(screen.getByRole('button', { name: 'やめる' }))
+
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      'やめられませんでした。サーバーの状態を確かめてください',
+    )
+    expect((screen.getByRole('button', { name: 'やめる' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('can stop the job of もう一度 too', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jobResponse('j2'))
+    vi.stubGlobal('fetch', fetchMock)
+    renderPanel()
+    lastSource().emit({ stage: 'failed', label: 'うまく作れませんでした', message: 'image: boom' })
+    fireEvent.click(retryButton())
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j2/events`))
+    fetchMock.mockResolvedValue(new Response(null, { status: 202 }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'やめる' }))
+
+    await vi.waitFor(() => expect(fetchMock.mock.calls[1][0]).toBe(`${API_BASE}/jobs/j2/cancel`))
   })
 })

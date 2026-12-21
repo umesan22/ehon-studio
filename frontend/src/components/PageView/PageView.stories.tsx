@@ -119,6 +119,11 @@ export const MakingWithoutJob: Story = {
   args: { page: { ...PAGE, text: '', image: null, image_with_text: null, audio: null, status: 'running' } },
 }
 
+export const Canceled: Story = {
+  name: '作るのをやめたページ',
+  args: { page: { ...PAGE, image_with_text: null, audio: null, status: 'canceled', failed_stage: 'textlayer' } },
+}
+
 export const TextTooLong: Story = {
   name: '本文が目安を超えている',
   args: { ageRange: '0-2' },

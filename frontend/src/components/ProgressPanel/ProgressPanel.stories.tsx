@@ -157,3 +157,14 @@ export const WholeBookFails: Story = {
   args: { pageIndex: undefined },
   beforeEach: fakeServer({ job: [event('failed', 'うまく作れませんでした', 0, 0, 'plan: no usable plan')] }, 0),
 }
+
+export const Canceled: Story = {
+  name: 'やめる',
+  args: { pageIndex: undefined },
+  beforeEach: fakeServer(
+    {
+      job: [event('image', '絵を描いています（2/3ページ）', 40, 50), event('canceled', 'やめました', 40, 0, 'image: ')],
+    },
+    3000,
+  ),
+}

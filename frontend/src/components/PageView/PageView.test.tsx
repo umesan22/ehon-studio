@@ -446,6 +446,30 @@ describe('PageView', () => {
     expect(button('「方」の読みを直す').disabled).toBe(true)
   })
 
+  it('stops the audio waiting after the text layer when やめる is pressed', async () => {
+    const { calls } = fakeServer(['j1', 'j2'])
+    const onChanged = vi.fn<() => void>()
+    renderPage(PAGE, onChanged)
+    await editText('きつねが はしりました。')
+    onChanged.mockClear()
+
+    fireEvent.click(button('やめる'))
+    await vi.waitFor(() => expect(calls.at(-1)?.url).toBe(`${API_BASE}/jobs/j1/cancel`))
+    lastSource().emit('canceled')
+
+    await vi.waitFor(() => expect(calls.at(-1)?.url).toBe(`${API_BASE}/jobs/j2/cancel`))
+    expect(FakeEventSource.instances.map((source) => source.url)).toEqual([`${API_BASE}/jobs/j1/events`])
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(button('絵を作り直す')).toBeDefined()
+  })
+
+  it('says the page was stopped and can still be made again', () => {
+    renderPage({ ...PAGE, status: 'canceled', failed_stage: 'image' })
+
+    expect(screen.getByText('このページは作るのをやめました')).toBeDefined()
+    expect(button('絵を作り直す').disabled).toBe(false)
+  })
+
   it('follows the job that is making the page', () => {
     const onChanged = vi.fn<() => void>()
     renderPage({ ...PAGE, status: 'running', image: null, image_with_text: null, audio: null }, onChanged, 'j0')

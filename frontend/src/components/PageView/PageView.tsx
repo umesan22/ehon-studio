@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { AGE_LABELS, MAX_CHARS, countChars } from '@/ageRules'
-import { bookFileUrl, editPageText, regeneratePage } from '@/api/books'
+import { bookFileUrl, cancelJob, editPageText, regeneratePage } from '@/api/books'
 import AudioPlayer from '@/components/AudioPlayer/AudioPlayer'
 import FixReadingDialog from '@/components/FixReadingDialog/FixReadingDialog'
 import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
@@ -67,6 +67,16 @@ function PageView({
     const rest = jobs.slice(1)
     setJobs(rest)
     if (rest.length === 0) onChanged()
+  }
+
+  // やめる stops the making of the page: the jobs still waiting after it are stopped too.
+  function handleJobCanceled(): void {
+    for (const job of jobs.slice(1)) {
+      // A job that ended already cannot be stopped; the page is read again either way.
+      cancelJob(job.id).catch(() => undefined)
+    }
+    setJobs([])
+    onChanged()
   }
 
   async function handleRegenerate(target: RegenerateTarget): Promise<void> {
@@ -248,6 +258,7 @@ function PageView({
             jobId={jobs[0].id}
             retryTarget={jobs[0].target}
             onDone={handleJobDone}
+            onCanceled={handleJobCanceled}
           />
         ) : readOnly ? null : (
           <div className={styles.tools}>
@@ -255,6 +266,7 @@ function PageView({
               <p className={styles.status}>このページを作っています</p>
             )}
             {page.status === 'failed' && <p className={styles.status}>このページはうまく作れませんでした</p>}
+            {page.status === 'canceled' && <p className={styles.status}>このページは作るのをやめました</p>}
             <RegenerateMenu hasAudio={hasAudio} disabled={busy || draft !== null} onSelect={handleRegenerate} />
           </div>
         )}

@@ -6,7 +6,7 @@ export type ArtStyle = 'watercolor' | 'crayon' | 'colored_pencil' | 'paper_cutou
 
 export type Aspect = 'landscape' | 'portrait'
 
-export type PageStatus = 'pending' | 'running' | 'done' | 'failed'
+export type PageStatus = 'pending' | 'running' | 'done' | 'failed' | 'canceled'
 
 export type Ruby = {
   surface: string
@@ -45,7 +45,7 @@ export type Book = {
   pages: Page[]
 }
 
-export type BookSummaryStatus = 'making' | 'done' | 'failed'
+export type BookSummaryStatus = 'making' | 'done' | 'failed' | 'canceled'
 
 export type BookSummary = {
   id: string
@@ -80,6 +80,7 @@ export type ProgressStage =
   | 'download'
   | 'done'
   | 'failed'
+  | 'canceled'
 
 export type ProgressEvent = {
   stage: ProgressStage
