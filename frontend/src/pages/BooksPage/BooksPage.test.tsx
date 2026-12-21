@@ -81,21 +81,25 @@ describe('BooksPage', () => {
     expect(second.querySelector('[data-empty="true"]')).not.toBeNull()
   })
 
-  it('shows the status of a book that is being made or has a failed page', async () => {
+  it('shows the status of a book that is being made, has a failed page or was stopped', async () => {
     serve(
       new Response(
         JSON.stringify([
           summary({ id: 'aaaa0001', status: 'making' }),
           summary({ id: 'aaaa0002', status: 'failed' }),
           summary({ id: 'aaaa0003', status: 'done' }),
+          summary({ id: 'aaaa0004', status: 'canceled' }),
         ]),
       ),
     )
     renderPage()
 
-    const [making, failed, done] = within(await screen.findByRole('list', { name: '作った絵本' })).getAllByRole('link')
+    const [making, failed, done, canceled] = within(
+      await screen.findByRole('list', { name: '作った絵本' }),
+    ).getAllByRole('link')
     expect(within(making).getByText('作っています')).toBeDefined()
     expect(within(failed).getByText('うまく作れなかったページがあります')).toBeDefined()
+    expect(within(canceled).getByText('作るのをやめたページがあります')).toBeDefined()
     expect(within(done).queryByText('作っています')).toBeNull()
     expect(within(done).queryByText('うまく作れなかったページがあります')).toBeNull()
   })

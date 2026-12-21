@@ -8,6 +8,7 @@ import styles from '@/pages/BooksPage/BooksPage.module.scss'
 const STATUS_TEXT: Partial<Record<BookSummaryStatus, string>> = {
   making: '作っています',
   failed: 'うまく作れなかったページがあります',
+  canceled: '作るのをやめたページがあります',
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' })

@@ -94,6 +94,19 @@
   }
 }
 
+.resume {
+  justify-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  inline-size: min(100%, 480px);
+  text-align: center;
+
+  p {
+    margin: 0;
+  }
+}
+
 .loading {
   color: var(--ink-soft);
 }

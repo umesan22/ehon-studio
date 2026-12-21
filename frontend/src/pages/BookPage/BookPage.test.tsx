@@ -388,6 +388,84 @@ describe('BookPage', () => {
     expect(FakeEventSource.instances[0].url).toBe(`${API_BASE}/jobs/j7/events`)
   })
 
+  describe('stopping and going on', () => {
+    const CANCELED_PAGE: Page = { ...PENDING_PAGE, status: 'canceled', failed_stage: 'image' }
+
+    it('loads the book again when its job is stopped and offers to go on', async () => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(json(book([PENDING_PAGE])))
+        .mockResolvedValueOnce(new Response(null, { status: 202 }))
+        .mockResolvedValueOnce(json(book([CANCELED_PAGE])))
+      vi.stubGlobal('fetch', fetchMock)
+      renderBookPage({ jobId: 'j1' })
+      await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+
+      fireEvent.click(button('やめる'))
+      await vi.waitFor(() => expect(fetchMock.mock.calls[1][0]).toBe(`${API_BASE}/jobs/j1/cancel`))
+      FakeEventSource.instances[0].emit('canceled', { label: 'やめました', message: 'image: ' })
+
+      expect(await screen.findByText('このページは作るのをやめました')).toBeDefined()
+      expect(screen.queryByRole('progressbar')).toBeNull()
+      expect(button('続きから作る').disabled).toBe(false)
+      expect(button('この絵本を削除').disabled).toBe(false)
+    })
+
+    it('follows the job of 続きから作る until it ends', async () => {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(json(book([CANCELED_PAGE])))
+        .mockResolvedValueOnce(json({ job_id: 'j2' }, 202))
+        .mockResolvedValueOnce(json(book([DONE_PAGE])))
+      vi.stubGlobal('fetch', fetchMock)
+      renderBookPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: '続きから作る' }))
+
+      await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+      const [url, init] = fetchMock.mock.calls[1]
+      expect(url).toBe(`${API_BASE}/books/b1/resume`)
+      expect(init?.method).toBe('POST')
+      expect(FakeEventSource.instances[0].url).toBe(`${API_BASE}/jobs/j2/events`)
+      expect(screen.queryByRole('button', { name: '続きから作る' })).toBeNull()
+      expect(button('この絵本を削除').disabled).toBe(true)
+      expect(screen.queryByText('このページは作るのをやめました')).toBeNull()
+      expect(screen.getByText('このページを作っています')).toBeDefined()
+
+      FakeEventSource.instances[0].emit('done')
+
+      expect(await screen.findByText(DONE_PAGE.text)).toBeDefined()
+      expect(screen.queryByRole('progressbar')).toBeNull()
+      expect(button('この絵本を削除').disabled).toBe(false)
+    })
+
+    it('says so when 続きから作る is refused', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValueOnce(json(book([CANCELED_PAGE])))
+          .mockResolvedValueOnce(json({ detail: 'book has no page to resume' }, 409)),
+      )
+      renderBookPage()
+
+      fireEvent.click(await screen.findByRole('button', { name: '続きから作る' }))
+
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        '続きを作れませんでした。サーバーの状態を確かめてください',
+      )
+      expect(button('続きから作る').disabled).toBe(false)
+    })
+
+    it('offers nothing to go on with when no page was stopped', async () => {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book([DONE_PAGE]))))
+      renderBookPage()
+
+      expect(await screen.findByText(DONE_PAGE.text)).toBeDefined()
+      expect(screen.queryByRole('button', { name: '続きから作る' })).toBeNull()
+    })
+  })
+
   describe('deleting the book', () => {
     function deleteServer(deleteResponses: Array<() => Response>, pages: Page[] = [DONE_PAGE]) {
       const fetchMock = vi.fn<typeof fetch>((_input, init) => {

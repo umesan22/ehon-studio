@@ -32,6 +32,7 @@ const BOOKS: BookSummary[] = [
 const IN_PROGRESS: BookSummary[] = [
   summary({ id: 'aaaa0004', request_text: '海で泳ぐペンギンの話', page_count: 2, status: 'making' }),
   summary({ id: 'aaaa0005', title: 'ねむれない よる', status: 'failed', created_at: '2026-12-12T12:00:00Z' }),
+  summary({ id: 'aaaa0006', title: 'ゆきの あさ', status: 'canceled', created_at: '2026-12-11T12:00:00Z' }),
   ...BOOKS,
 ]
 
