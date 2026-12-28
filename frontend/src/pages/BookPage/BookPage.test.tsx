@@ -171,6 +171,19 @@ describe('BookPage', () => {
     expect(lines).toEqual(['もりへ いく。', 'かわを わたる。', 'いえに かえる。'])
   })
 
+  it('shows no synopsis on a page the synopsis has no line of', async () => {
+    const pages = [1, 2, 3].map((index) => ({ ...DONE_PAGE, index }))
+    const short: Book = { ...book(pages), synopsis: '1. もりへ いく。\n2. かわを わたる。' }
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(short)))
+    renderBookPage()
+    await screen.findByRole('heading', { name: 'キツネの絵本' })
+
+    const lines = screen
+      .getAllByRole('region', { name: 'あらすじ', hidden: true })
+      .map((region) => region.querySelector('p')?.textContent)
+    expect(lines).toEqual(['もりへ いく。', 'かわを わたる。'])
+  })
+
   it('shows no synopsis when the book has none', async () => {
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book([DONE_PAGE]))))
     renderBookPage()

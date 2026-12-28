@@ -10,6 +10,13 @@ export function synopsisLines(synopsis: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => lines[i] ?? '')
 }
 
+// Line ``pageIndex`` (from 1) without its page number, or undefined when the synopsis has no such line.
+export function synopsisLine(synopsis: string, pageIndex: number): string | undefined {
+  const lines = synopsis ? synopsis.split('\n') : []
+  const line = lines[pageIndex - 1]
+  return line === undefined ? undefined : line.replace(/^\d+\.\s?/, '')
+}
+
 // A synopsis line is one line: a typed or pasted line break becomes a space.
 export function oneLine(text: string): string {
   return text.replace(/\r\n|\r|\n/g, ' ')

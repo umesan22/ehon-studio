@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { oneLine, oneLineInField, synopsisLines } from '@/synopsis'
+import { oneLine, oneLineInField, synopsisLine, synopsisLines } from '@/synopsis'
 
 describe('synopsisLines', () => {
   it('gives one line for each page without the page numbers', () => {
@@ -32,5 +32,17 @@ describe('oneLineInField', () => {
     expect(field.value).toBe('あい うえ')
     expect(field.selectionStart).toBe(3)
     field.remove()
+  })
+})
+
+describe('synopsisLine', () => {
+  it('gives the line of the page without its page number', () => {
+    expect(synopsisLine('1. きつねが あるく。\n2. ', 1)).toBe('きつねが あるく。')
+    expect(synopsisLine('1. きつねが あるく。\n2. ', 2)).toBe('')
+  })
+
+  it('gives undefined for a page the synopsis has no line of', () => {
+    expect(synopsisLine('1. きつねが あるく。', 2)).toBeUndefined()
+    expect(synopsisLine('', 1)).toBeUndefined()
   })
 })
