@@ -22,6 +22,7 @@ from ehon.api.routes_system import (
     is_downloaded,
 )
 from ehon.config import Settings
+from ehon.models.fakes import FAKE_SCENE_PROMPT
 from ehon.pipeline.progress import EventFn, ProgressEvent
 from ehon.schemas import Book, Page, PageStatus
 from ehon.storage.books import BookStore
@@ -1534,3 +1535,201 @@ def test_cancel_a_queued_draft_and_resume_keeps_the_synopsis(client: TestClient)
     response = client.post(f"/books/{book['id']}/resume")
     assert read_events(client, response.json()["job_id"])[-1]["stage"] == "done"
     assert client.get(f"/books/{book['id']}").json()["synopsis"] == "1. a\n2. b\n3. c"
+
+
+# Synopsis of a book whose pages are made
+
+
+def test_save_synopsis_line_changes_only_that_line(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    before = book_files(data_dir, book["id"])
+    saved_before = json.loads(before.pop("book.json"))
+    lines = saved_before["synopsis"].split("\n")
+
+    response = client.put(f"/books/{book['id']}/synopsis/2", json={"line": " 雨の日に川へ行く。 "})
+
+    assert response.status_code == 200
+    body = response.json()
+    expected = "\n".join([lines[0], "2. 雨の日に川へ行く。", lines[2]])
+    assert body["synopsis"] == expected
+    after = book_files(data_dir, book["id"])
+    saved_after = json.loads(after.pop("book.json"))
+    assert saved_after == {**saved_before, "synopsis": expected}
+    assert after == before
+
+
+@pytest.mark.parametrize("age_range", ["0-2", "3-5"])
+def test_save_synopsis_line_keeps_kanji_for_young_children(
+    client: TestClient, age_range: str
+) -> None:
+    book = create_book(client, age_range=age_range, page_count=3)
+    make_pages(client, book["id"])
+    response = client.put(f"/books/{book['id']}/synopsis/1", json={"line": "子狐が森で遊ぶ。"})
+    assert response.status_code == 200
+    saved = client.get(f"/books/{book['id']}").json()
+    assert saved["synopsis"].split("\n")[0] == "1. 子狐が森で遊ぶ。"
+
+
+def test_save_synopsis_line_does_not_start_a_job(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    pages_before = client.get(f"/books/{book['id']}").json()["pages"]
+
+    assert client.put(f"/books/{book['id']}/synopsis/1", json={"line": "あ"}).status_code == 200
+
+    app = client.app
+    assert isinstance(app, FastAPI)
+    assert not app.state.ehon.page_jobs
+    assert client.get(f"/books/{book['id']}").json()["pages"] == pages_before
+
+
+def test_save_synopsis_line_fills_a_short_synopsis(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    store = BookStore(data_dir)
+    saved = store.get(book["id"])
+    assert saved is not None
+    saved.synopsis = ""
+    store.save_book(saved)
+
+    response = client.put(f"/books/{book['id']}/synopsis/2", json={"line": "かわへ いく。"})
+
+    assert response.status_code == 200
+    assert response.json()["synopsis"] == "1. \n2. かわへ いく。\n3. "
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"line": ""},
+        {"line": " 　"},
+        {"line": "あ" * 101},
+        {"line": "あ\nい"},
+        {"line": "あ\rい"},
+        {},
+    ],
+)
+def test_save_synopsis_line_with_a_wrong_line_is_422(
+    client: TestClient, data_dir: Path, body: dict[str, str]
+) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    path = data_dir / "books" / book["id"] / "book.json"
+    before = path.read_bytes()
+    assert client.put(f"/books/{book['id']}/synopsis/1", json=body).status_code == 422
+    assert path.read_bytes() == before
+
+
+def test_save_synopsis_line_keeps_a_line_of_100_characters(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    response = client.put(f"/books/{book['id']}/synopsis/2", json={"line": "あ" * 100})
+    assert response.status_code == 200
+    assert response.json()["synopsis"].split("\n")[1] == "2. " + "あ" * 100
+
+
+@pytest.mark.parametrize("index", [0, 4])
+def test_save_synopsis_line_of_a_page_not_in_the_book_is_404(
+    client: TestClient, index: int
+) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    response = client.put(f"/books/{book['id']}/synopsis/{index}", json={"line": "あ"})
+    assert response.status_code == 404
+    assert response.json()["detail"] == "page not found"
+
+
+def test_save_synopsis_line_of_an_unknown_book_is_404(client: TestClient) -> None:
+    response = client.put("/books/0000abcd/synopsis/1", json={"line": "あ"})
+    assert response.status_code == 404
+    assert response.json()["detail"] == "book not found"
+
+
+def test_save_synopsis_line_of_a_draft_is_409(client: TestClient) -> None:
+    book = create_book(client, draft=True, page_count=3)
+    response = client.put(f"/books/{book['id']}/synopsis/1", json={"line": "あ"})
+    assert response.status_code == 409
+    assert response.json()["detail"] == "book is a draft"
+
+
+def test_save_synopsis_line_while_a_page_is_made_again_is_409(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_regenerate(*args: object, **kwargs: object) -> None:
+        started.set()
+        assert release.wait(TIMEOUT)
+
+    monkeypatch.setattr("ehon.api.routes_books.regenerate_page", slow_regenerate)
+    url = f"/books/{book['id']}"
+    job = client.post(f"{url}/pages/2/regenerate", json={"target": "image"}).json()
+    try:
+        assert started.wait(TIMEOUT)
+        response = client.put(f"{url}/synopsis/1", json={"line": "あ"})
+        assert response.status_code == 409
+        assert response.json()["detail"] == "book is being generated"
+    finally:
+        release.set()
+    assert read_events(client, job["job_id"])[-1]["stage"] == "done"
+    assert client.put(f"{url}/synopsis/1", json={"line": "あ"}).status_code == 200
+
+
+def test_regenerate_image_prompt_keeps_the_text(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    url = f"/books/{book['id']}"
+    assert (
+        client.patch(f"{url}/pages/1", json={"text": "コンは かわへ いきました。"}).status_code
+        == 200
+    )
+
+    job = client.post(f"{url}/pages/1/regenerate", json={"target": "image_prompt"}).json()
+    events = read_events(client, job["job_id"])
+
+    assert events[-1]["stage"] == "done"
+    assert {e["stage"] for e in events} - {"loading", "done"} == {"scene", "image", "textlayer"}
+    page = client.get(url).json()["pages"][0]
+    assert page["text"] == "コンは かわへ いきました。"
+    assert page["image_prompt"] == FAKE_SCENE_PROMPT
+
+
+def test_regenerate_all_after_the_synopsis_line_is_saved_uses_the_new_line(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    url = f"/books/{book['id']}"
+    app = client.app
+    assert isinstance(app, FastAPI)
+    story = app.state.ehon.engines.story
+    synopses: list[str] = []
+    write_page = story.write_page
+
+    def recording_write_page(book: Book, page_index: int, on_progress: object) -> object:
+        synopses.append(book.synopsis)
+        return write_page(book, page_index, on_progress)
+
+    monkeypatch.setattr(story, "write_page", recording_write_page)
+    assert (
+        client.put(f"{url}/synopsis/2", json={"line": "コンが かわで さかなに あう。"}).status_code
+        == 200
+    )
+
+    job = client.post(f"{url}/pages/2/regenerate", json={"target": "all"}).json()
+    events = read_events(client, job["job_id"])
+
+    assert events[-1]["stage"] == "done"
+    assert {e["stage"] for e in events} - {"loading", "done"} == {
+        "story",
+        "reading",
+        "image",
+        "textlayer",
+        "tts",
+    }
+    assert len(synopses) == 1
+    assert synopses[0].split("\n")[1] == "2. コンが かわで さかなに あう。"

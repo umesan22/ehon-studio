@@ -76,6 +76,10 @@ class _PageOutput(BaseModel):
     image_prompt: _Text
 
 
+class _SceneOutput(BaseModel):
+    image_prompt: _Text
+
+
 class _CharacterOutput(BaseModel):
     title: _Text
     name: _Text
@@ -133,6 +137,10 @@ def _parse_page(output: str, age_range: AgeRange) -> PageDraft:
     if _ALPHABET.search(text):
         raise _InvalidOutput("本文にアルファベットがある。アルファベットは使わない")
     return draft
+
+
+def _parse_scene(output: str) -> str:
+    return finish_image_prompt(_validate(_SceneOutput, output).image_prompt)
 
 
 def _too_long_reason(chars: int, limit: int) -> str:
@@ -441,3 +449,34 @@ class LocalStoryEngine:
         if on_progress is not None:
             on_progress(total, total)
         return draft
+
+    def write_image_prompt(
+        self, book: Book, page_index: int, on_progress: ProgressFn | None
+    ) -> str:
+        """Write only the image prompt of a page, from its synopsis line and its text.
+
+        Progress is (characters generated, expected characters of the output), as
+        in write_page.
+        """
+        total = PAGE_EXTRA_OUTPUT_CHARS
+        done = 0
+
+        def on_token(piece: str) -> None:
+            nonlocal done
+            done += len(piece)
+            if on_progress is not None:
+                on_progress(min(done, total), total)
+
+        def make_on_token() -> Callable[[str], None] | None:
+            return on_token if on_progress is not None else None
+
+        image_prompt = self._ask(
+            prompts.scene_system_prompt(),
+            prompts.scene_user_prompt(book, page_index),
+            PAGE_MAX_NEW_TOKENS,
+            _parse_scene,
+            make_on_token,
+        )
+        if on_progress is not None:
+            on_progress(total, total)
+        return image_prompt

@@ -1,3 +1,4 @@
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -6,9 +7,16 @@ import pytest
 from ehon.__main__ import main
 from ehon.models.base import PageDraft, ProgressFn
 from ehon.models.factory import Engines
-from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
+from ehon.models.fakes import (
+    FAKE_SCENE_PROMPT,
+    FakeImageEngine,
+    FakeStoryEngine,
+    FakeTTSEngine,
+)
+from ehon.pipeline.book import resume_book
 from ehon.pipeline.page import (
     KANJI_LEFT_WARNING,
+    Canceled,
     StageError,
     generate_page,
     kana_too_long_warning,
@@ -657,9 +665,9 @@ def stages_of(events: list[ProgressEvent]) -> set[str]:
     return {e.stage for e in events} - {"loading", "done"}
 
 
-@pytest.mark.parametrize("target", ["image", "text", "audio"])
+@pytest.mark.parametrize("target", ["image", "image_prompt", "text", "audio"])
 def test_regenerate_a_story_failed_page_runs_every_stage(
-    tmp_path: Path, target: Literal["image", "text", "audio"]
+    tmp_path: Path, target: Literal["image", "image_prompt", "text", "audio"]
 ) -> None:
     store, book_id = make_story_failed_page(tmp_path)
     events: list[ProgressEvent] = []
@@ -780,3 +788,112 @@ def test_regenerate_text_of_a_page_with_blank_text_runs_every_stage(tmp_path: Pa
     assert stages_of(events) == {"story", "reading", "image", "textlayer", "tts"}
     assert page.status == "done"
     assert page.text.strip()
+
+
+class RecordingSceneEngine(FakeStoryEngine):
+    """Records the book given to write_image_prompt, and stops the job when ``stop`` is given."""
+
+    def __init__(self, stop: threading.Event | None = None) -> None:
+        self.books: list[Book] = []
+        self.stop = stop
+
+    def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:
+        raise AssertionError("the text must not be written again")
+
+    def write_image_prompt(
+        self, book: Book, page_index: int, on_progress: ProgressFn | None
+    ) -> str:
+        self.books.append(book)
+        if self.stop is not None:
+            self.stop.set()
+            if on_progress is not None:
+                on_progress(0, 1)
+        return super().write_image_prompt(book, page_index, on_progress)
+
+
+def edit_text(store: BookStore, book_id: str, text: str) -> None:
+    book = store.get(book_id)
+    assert book is not None
+    page = book.pages[0]
+    page.text = text
+    store.save_page(book_id, page)
+
+
+def test_regenerate_image_prompt_keeps_the_text_and_makes_the_picture_again(
+    tmp_path: Path,
+) -> None:
+    store, book_id = make_page(tmp_path)
+    edit_text(store, book_id, "コンは かわで さかなを みました。")
+    before = store.get(book_id)
+    assert before is not None
+    audio = store.page_path(book_id, 1, "audio")
+    audio_before = (audio.stat().st_mtime_ns, audio.read_bytes())
+    story = RecordingSceneEngine()
+    image = FlakyImageEngine(failures=0)
+    tts = CountingTTSEngine()
+    events: list[ProgressEvent] = []
+
+    page = regenerate_page(
+        book_id,
+        1,
+        "image_prompt",
+        store=store,
+        engines=Engines(story=story, image=image, tts=tts),
+        on_event=events.append,
+    )
+
+    assert stages_of(events) == {"scene", "image", "textlayer"}
+    assert page.status == "done"
+    assert page.text == "コンは かわで さかなを みました。"
+    assert page.reading == before.pages[0].reading
+    assert page.image_prompt == FAKE_SCENE_PROMPT
+    assert image.calls == 1
+    assert tts.calls == 0
+    assert (audio.stat().st_mtime_ns, audio.read_bytes()) == audio_before
+    # The model is given the text as it is now.
+    assert [p.text for p in story.books[0].pages if p.index == 1] == [
+        "コンは かわで さかなを みました。"
+    ]
+    assert events[-1].overall_percent == 100
+    assert_never_decreases(events)
+
+
+def test_regenerate_image_prompt_stopped_in_the_scene_is_saved_as_canceled(
+    tmp_path: Path,
+) -> None:
+    store, book_id = make_page(tmp_path)
+    before = store.get(book_id)
+    assert before is not None
+    stop = threading.Event()
+
+    with pytest.raises(Canceled):
+        regenerate_page(
+            book_id,
+            1,
+            "image_prompt",
+            store=store,
+            engines=make_engines_with(RecordingSceneEngine(stop)),
+            stop=stop,
+        )
+
+    saved = store.get(book_id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert (page.status, page.failed_stage) == ("canceled", "scene")
+    assert page.image_prompt == before.pages[0].image_prompt
+    assert page.text == before.pages[0].text
+
+    events: list[ProgressEvent] = []
+    resume_book(book_id, store=store, engines=make_engines(), on_event=events.append)
+
+    resumed = store.get(book_id)
+    assert resumed is not None
+    page = resumed.pages[0]
+    assert (page.status, page.failed_stage) == ("done", None)
+    assert page.image_prompt == FAKE_SCENE_PROMPT
+    assert page.text == before.pages[0].text
+    assert stages_of(events) == {"scene", "image", "textlayer", "tts"}
+
+
+def make_engines_with(story: FakeStoryEngine) -> Engines:
+    return Engines(story=story, image=FakeImageEngine(), tts=FakeTTSEngine())
