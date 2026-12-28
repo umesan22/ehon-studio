@@ -72,6 +72,20 @@ export async function editBookTitle(bookId: string, title: string): Promise<Book
   return (await response.json()) as Book
 }
 
+// Changes one synopsis line of a book whose pages are made. No page is made again.
+export async function saveSynopsisLine(bookId: string, pageIndex: number, line: string): Promise<Book> {
+  const url = `${API_BASE}/books/${encodeURIComponent(bookId)}/synopsis/${pageIndex}`
+  const response = await fetch(url, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ line }),
+  })
+  if (!response.ok) {
+    throw new ApiError(`PUT /books/${bookId}/synopsis/${pageIndex} failed: ${response.status}`, response.status)
+  }
+  return (await response.json()) as Book
+}
+
 export async function editPageText(bookId: string, pageIndex: number, text: string): Promise<Page> {
   const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/pages/${pageIndex}`, {
     method: 'PATCH',

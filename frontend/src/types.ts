@@ -86,6 +86,7 @@ export type ProgressStage =
   | 'plan'
   | 'story'
   | 'reading'
+  | 'scene'
   | 'image'
   | 'textlayer'
   | 'tts'
@@ -106,7 +107,7 @@ export type ProgressEvent = {
   pages?: number | null
 }
 
-export type RegenerateTarget = 'image' | 'text' | 'audio' | 'all'
+export type RegenerateTarget = 'image' | 'image_prompt' | 'text' | 'audio' | 'all'
 
 export type JobResponse = {
   job_id: string

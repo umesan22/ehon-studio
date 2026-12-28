@@ -6,6 +6,7 @@ import PageNavigator from '@/components/PageNavigator/PageNavigator'
 import PageView from '@/components/PageView/PageView'
 import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
 import TitleEditor from '@/components/TitleEditor/TitleEditor'
+import { synopsisLines } from '@/synopsis'
 import type { Book, PageStatus } from '@/types'
 import styles from '@/pages/BookPage/BookPage.module.scss'
 
@@ -190,6 +191,7 @@ function BookPage({ readOnly = false }: Props) {
             page={resumeJobId !== null && page.status === 'canceled' ? { ...page, status: 'running' } : page}
             ageRange={book.age_range}
             revision={revision}
+            synopsisLine={book.synopsis ? synopsisLines(book.synopsis, book.page_count)[page.index - 1] : undefined}
             onChanged={reload}
             onBusyChange={handleBusyChange}
             readOnly={readOnly}

@@ -3,13 +3,14 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError, generateBook, getBook, planDraft, saveDraftPlan } from '@/api/books'
 import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
 import type { BookPageState } from '@/pages/BookPage/BookPage'
+import { MAX_SYNOPSIS_LINE, oneLineInField, synopsisLines } from '@/synopsis'
 import type { Book } from '@/types'
 import styles from '@/pages/SynopsisPage/SynopsisPage.module.scss'
 
 // The same limits as the server, counted in code points as the server does.
 const MAX_TITLE = 40
 const MAX_NAME = 20
-const MAX_LINE = 100
+const MAX_LINE = MAX_SYNOPSIS_LINE
 
 const BUSY_MESSAGE = 'あらすじを作っている途中です。終わってから、もう一度ためしてください'
 const SAVE_FAILED_MESSAGE = '保存できませんでした。サーバーの状態を確かめてください'
@@ -38,16 +39,6 @@ function length(text: string): number {
 function characterName(sheet: string): string {
   const at = sheet.indexOf(': ')
   return at < 0 ? '' : sheet.slice(0, at).trim()
-}
-
-// The synopsis is saved as "N. ..." lines. One line for each page, empty when it is missing.
-function synopsisLines(synopsis: string, count: number): string[] {
-  const lines = synopsis ? synopsis.split('\n').map((line) => line.replace(/^\d+\.\s?/, '')) : []
-  return Array.from({ length: count }, (_, i) => lines[i] ?? '')
-}
-
-function oneLine(text: string): string {
-  return text.replace(/\r\n|\r|\n/g, ' ')
 }
 
 function fieldsOf(book: Book): Fields {
@@ -154,15 +145,7 @@ function SynopsisPage() {
 
   // One line for each page: a typed or pasted line break becomes a space.
   function updateLine(index: number, target: HTMLTextAreaElement): void {
-    const typed = target.value
-    const value = oneLine(typed)
-    if (value !== typed) {
-      // Changed in the field first, with the caret where it was: React then has
-      // nothing to write back, which would move the caret to the end.
-      const caret = oneLine(typed.slice(0, target.selectionStart)).length
-      target.value = value
-      target.setSelectionRange(caret, caret)
-    }
+    const value = oneLineInField(target)
     setFields((prev) => (prev ? { ...prev, lines: prev.lines.map((line, i) => (i === index ? value : line)) } : prev))
     setSaved(false)
   }

@@ -10,8 +10,10 @@ type Props = {
 function RegenerateMenu({ hasAudio, disabled = false, onSelect }: Props) {
   const items: { target: RegenerateTarget; label: string }[] = [
     { target: 'image', label: '絵を作り直す' },
+    { target: 'image_prompt', label: '本文に合わせて絵を作り直す' },
     { target: 'text', label: '文字を入れ直す' },
     { target: 'audio', label: hasAudio ? '読み上げを作り直す' : '読み上げを追加する' },
+    { target: 'all', label: 'あらすじに沿って本文から作り直す' },
   ]
 
   return (

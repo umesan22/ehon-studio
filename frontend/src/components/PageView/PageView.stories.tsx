@@ -101,6 +101,11 @@ export const Portrait: Story = {
   beforeEach: fakeServer(NO_AUDIO),
 }
 
+export const WithSynopsis: Story = {
+  name: 'あらすじがあるページ',
+  args: { synopsisLine: 'コンが もりの おくで ひかる きのみを みつける。' },
+}
+
 export const Warnings: Story = {
   name: '読み方の確認',
   args: { page: { ...PAGE, warnings: ['方', '今日'] } },
