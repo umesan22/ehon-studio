@@ -6,6 +6,7 @@ import type { BookSummary, BookSummaryStatus } from '@/types'
 import styles from '@/pages/BooksPage/BooksPage.module.scss'
 
 const STATUS_TEXT: Partial<Record<BookSummaryStatus, string>> = {
+  draft: 'あらすじの確認中',
   making: '作っています',
   failed: 'うまく作れなかったページがあります',
   canceled: '作るのをやめたページがあります',
@@ -19,15 +20,22 @@ function formatDate(value: string): string | null {
   return Number.isNaN(date.getTime()) ? null : DATE_FORMAT.format(date)
 }
 
+// A draft whose synopsis is written by hand may have neither a title nor a theme yet.
 function bookTitle(book: BookSummary): string {
-  return book.title || book.request_text
+  return book.title || book.request_text || '題名のない絵本'
+}
+
+// A draft opens its synopsis, to be checked before its pages are made.
+function bookPath(book: BookSummary): string {
+  const path = `/books/${encodeURIComponent(book.id)}`
+  return book.status === 'draft' ? `${path}/synopsis` : path
 }
 
 function BookCard({ book }: { book: BookSummary }) {
   const status = STATUS_TEXT[book.status]
   const createdOn = formatDate(book.created_at)
   return (
-    <Link className={styles.card} to={`/books/${encodeURIComponent(book.id)}`}>
+    <Link className={styles.card} to={bookPath(book)}>
       {book.cover ? (
         <img className={styles.cover} src={bookFileUrl(book.id, book.cover, 0)} alt="" />
       ) : (
@@ -35,7 +43,8 @@ function BookCard({ book }: { book: BookSummary }) {
       )}
       <span className={styles.title}>{bookTitle(book)}</span>
       <span className={styles.meta}>
-        <span>{book.page_count}ページ</span>
+        {/* The pages that are saved: a draft has none yet. */}
+        {book.status !== 'draft' && <span>{book.page_count}ページ</span>}
         {createdOn && <time dateTime={book.created_at}>{createdOn}</time>}
       </span>
       {status && (

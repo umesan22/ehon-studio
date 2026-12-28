@@ -1,6 +1,14 @@
 import { API_BASE } from '@/api/client'
 import { getSample, sampleFileUrl, STATIC_SAMPLES } from '@/api/samples'
-import type { Book, BookSummary, CreateBookRequest, JobResponse, Page, RegenerateTarget } from '@/types'
+import type {
+  Book,
+  BookSummary,
+  CreateBookRequest,
+  JobResponse,
+  Page,
+  RegenerateTarget,
+  SavePlanRequest,
+} from '@/types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -81,9 +89,32 @@ export async function generateBook(bookId: string): Promise<JobResponse> {
     method: 'POST',
   })
   if (!response.ok) {
-    throw new Error(`POST /books/${bookId}/generate failed: ${response.status}`)
+    throw new ApiError(`POST /books/${bookId}/generate failed: ${response.status}`, response.status)
   }
   return (await response.json()) as JobResponse
+}
+
+// The job that makes the title, the main character and the synopsis of a draft, all again.
+export async function planDraft(bookId: string): Promise<JobResponse> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/plan`, {
+    method: 'POST',
+  })
+  if (!response.ok) {
+    throw new ApiError(`POST /books/${bookId}/plan failed: ${response.status}`, response.status)
+  }
+  return (await response.json()) as JobResponse
+}
+
+export async function saveDraftPlan(bookId: string, plan: SavePlanRequest): Promise<Book> {
+  const response = await fetch(`${API_BASE}/books/${encodeURIComponent(bookId)}/plan`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(plan),
+  })
+  if (!response.ok) {
+    throw new ApiError(`PUT /books/${bookId}/plan failed: ${response.status}`, response.status)
+  }
+  return (await response.json()) as Book
 }
 
 export async function resumeBook(bookId: string): Promise<JobResponse> {

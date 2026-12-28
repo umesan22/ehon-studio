@@ -1,0 +1,93 @@
+@use '@/styles/mixins' as *;
+
+.synopsis {
+  @include card;
+
+  display: grid;
+  gap: 18px;
+  max-inline-size: 720px;
+  margin-inline: auto;
+  padding: 28px;
+
+  h2 {
+    margin: 0;
+    font-size: 1.4rem;
+  }
+}
+
+.meta {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.form {
+  display: grid;
+  gap: 14px;
+
+  fieldset {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-inline-size: 0;
+  }
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+
+  label {
+    font-weight: 700;
+  }
+
+  // The global styles cover textarea but not a text input: the same look as the synopsis lines.
+  input {
+    font: inherit;
+    color: var(--ink);
+    inline-size: 100%;
+    padding: 10px 14px;
+    border: 2px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+
+  textarea {
+    resize: vertical;
+  }
+}
+
+.lines {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.note {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.primary {
+  @include primary-button;
+
+  padding: 10px 24px;
+}
+
+.error {
+  @include error-text;
+}
+
+.loading {
+  text-align: center;
+}

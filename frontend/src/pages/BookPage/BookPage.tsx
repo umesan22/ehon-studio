@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError, bookPdfUrl, deleteBook, editBookTitle, getBook, resumeBook } from '@/api/books'
 import DeleteBookDialog from '@/components/DeleteBookDialog/DeleteBookDialog'
 import PageNavigator from '@/components/PageNavigator/PageNavigator'
@@ -96,6 +96,11 @@ function BookPage({ readOnly = false }: Props) {
   }
   if (!book || book.id !== id) {
     return <p className={styles.loading}>読み込んでいます</p>
+  }
+
+  // A draft has no pages yet: its synopsis is checked first.
+  if (!readOnly && book.draft && book.pages.length === 0) {
+    return <Navigate to={`/books/${encodeURIComponent(book.id)}/synopsis`} replace />
   }
 
   // The job is followed only while pages are being made: the history keeps the

@@ -44,8 +44,12 @@ function parsePageCount(value: string): number | null {
   return count >= MIN_PAGES && count <= MAX_PAGES ? count : null
 }
 
+// plan: the model makes the synopsis to check first. write: the synopsis is written by hand.
+// now: every page is made at once, without checking the synopsis.
+export type BookFormMode = 'plan' | 'write' | 'now'
+
 type Props = {
-  onSubmit: (request: CreateBookRequest) => Promise<void>
+  onSubmit: (request: CreateBookRequest, mode: BookFormMode) => Promise<void>
 }
 
 function BookForm({ onSubmit }: Props) {
@@ -73,8 +77,13 @@ function BookForm({ onSubmit }: Props) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
+    await submit('plan')
+  }
+
+  async function submit(mode: BookFormMode): Promise<void> {
     const text = requestText.trim()
-    if (!text) {
+    // A synopsis written by hand needs no theme.
+    if (!text && mode !== 'write') {
       setError(EMPTY_MESSAGE)
       return
     }
@@ -86,14 +95,18 @@ function BookForm({ onSubmit }: Props) {
     setError(null)
     setSubmitting(true)
     try {
-      await onSubmit({
-        request_text: text,
-        age_range: ageRange,
-        art_style: artStyle,
-        narration,
-        page_count: pages,
-        aspect,
-      })
+      await onSubmit(
+        {
+          request_text: text,
+          age_range: ageRange,
+          art_style: artStyle,
+          narration,
+          page_count: pages,
+          aspect,
+          draft: mode !== 'now',
+        },
+        mode,
+      )
     } catch {
       setError(FAILED_MESSAGE)
       setSubmitting(false)
@@ -192,9 +205,18 @@ function BookForm({ onSubmit }: Props) {
         </label>
       </fieldset>
       {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={submitting}>
-        絵本を作る
-      </button>
+      <p className={styles.note}>あらすじを先に確かめて直してから、絵本を作れます。</p>
+      <div className={styles.actions}>
+        <button type="submit" disabled={submitting}>
+          あらすじを作る
+        </button>
+        <button type="button" disabled={submitting} onClick={() => void submit('write')}>
+          あらすじを自分で書く
+        </button>
+        <button type="button" disabled={submitting} onClick={() => void submit('now')}>
+          すぐ絵本を作る
+        </button>
+      </div>
     </form>
   )
 }

@@ -81,6 +81,22 @@ describe('BooksPage', () => {
     expect(second.querySelector('[data-empty="true"]')).not.toBeNull()
   })
 
+  it('links a draft to its synopsis and shows that it is being checked', async () => {
+    serve(
+      new Response(
+        JSON.stringify([summary({ status: 'draft', title: '', request_text: '', page_count: 0, cover: null })]),
+      ),
+    )
+    renderPage()
+
+    const card = within(await screen.findByRole('list', { name: '作った絵本' })).getByRole('link')
+    expect(card.getAttribute('href')).toBe('/books/aaaa0001/synopsis')
+    expect(within(card).getByText('あらすじの確認中')).toBeDefined()
+    expect(within(card).getByText('題名のない絵本')).toBeDefined()
+    expect(within(card).queryByText('0ページ')).toBeNull()
+    expect((screen.getByRole('button', { name: '『題名のない絵本』を削除' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('shows the status of a book that is being made, has a failed page or was stopped', async () => {
     serve(
       new Response(

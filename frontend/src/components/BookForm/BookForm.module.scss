@@ -75,3 +75,16 @@
     color: var(--accent-deep);
   }
 }
+
+.note {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+}
+
+// あらすじを作る is the main button; the other two sit beside it.
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
