@@ -34,7 +34,7 @@ function ageHelpButton(): HTMLButtonElement {
 }
 
 function submitButton(): HTMLButtonElement {
-  return screen.getByRole('button', { name: '絵本を作る' }) as HTMLButtonElement
+  return screen.getByRole('button', { name: 'すぐ絵本を作る' }) as HTMLButtonElement
 }
 
 function renderNewBookPage(): void {
@@ -43,6 +43,7 @@ function renderNewBookPage(): void {
       <Routes>
         <Route path="/" element={<NewBookPage />} />
         <Route path="/books/:id" element={<p>book screen</p>} />
+        <Route path="/books/:id/synopsis" element={<p>synopsis screen</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -210,14 +211,18 @@ describe('BookForm', () => {
     fireEvent.click(submitButton())
 
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
-    expect(onSubmit).toHaveBeenCalledWith({
-      request_text: 'キツネの絵本',
-      age_range: '3-5',
-      art_style: 'watercolor',
-      narration: true,
-      page_count: 5,
-      aspect: 'landscape',
-    })
+    expect(onSubmit).toHaveBeenCalledWith(
+      {
+        request_text: 'キツネの絵本',
+        age_range: '3-5',
+        art_style: 'watercolor',
+        narration: true,
+        page_count: 5,
+        aspect: 'landscape',
+        draft: false,
+      },
+      'now',
+    )
   })
 
   it('submits the chosen values', async () => {
@@ -233,14 +238,50 @@ describe('BookForm', () => {
     fireEvent.click(submitButton())
 
     await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
-    expect(onSubmit).toHaveBeenCalledWith({
-      request_text: '雨の日に友だちを探すキツネの話',
-      age_range: '12+',
-      art_style: 'paper_cutout',
-      narration: false,
-      page_count: 8,
-      aspect: 'portrait',
-    })
+    expect(onSubmit).toHaveBeenCalledWith(
+      {
+        request_text: '雨の日に友だちを探すキツネの話',
+        age_range: '12+',
+        art_style: 'paper_cutout',
+        narration: false,
+        page_count: 8,
+        aspect: 'portrait',
+        draft: false,
+      },
+      'now',
+    )
+  })
+  it('submits a draft whose synopsis is made first', async () => {
+    const onSubmit = vi.fn<(r: CreateBookRequest, m: string) => Promise<void>>().mockResolvedValue()
+    render(<BookForm onSubmit={onSubmit} />)
+
+    fireEvent.change(textArea(), { target: { value: 'キツネの絵本' } })
+    fireEvent.click(screen.getByRole('button', { name: 'あらすじを作る' }))
+
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0].draft).toBe(true)
+    expect(onSubmit.mock.calls[0][1]).toBe('plan')
+  })
+
+  it('needs a theme to make the synopsis', () => {
+    const onSubmit = vi.fn<(r: CreateBookRequest, m: string) => Promise<void>>()
+    render(<BookForm onSubmit={onSubmit} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'あらすじを作る' }))
+
+    expect(screen.getByRole('alert').textContent).toBe('作りたい絵本を入力してください')
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('submits a draft to write by hand without a theme', async () => {
+    const onSubmit = vi.fn<(r: CreateBookRequest, m: string) => Promise<void>>().mockResolvedValue()
+    render(<BookForm onSubmit={onSubmit} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'あらすじを自分で書く' }))
+
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ request_text: '', draft: true })
+    expect(onSubmit.mock.calls[0][1]).toBe('write')
   })
 })
 
@@ -292,6 +333,7 @@ describe('NewBookPage', () => {
       narration: true,
       page_count: 5,
       aspect: 'landscape',
+      draft: false,
     })
     const [generateUrl, generateInit] = fetchMock.mock.calls[1]
     expect(generateUrl).toBe(`${API_BASE}/books/b1/generate`)
@@ -351,5 +393,51 @@ describe('NewBookPage', () => {
     expect(fetchMock.mock.calls[2][1]?.method).toBe('DELETE')
     expect(submitButton().disabled).toBe(false)
     expect(screen.queryByText('book screen')).toBeNull()
+  })
+
+  it('makes the synopsis of a new draft and moves to the synopsis screen', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'b1', pages: [] }), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ job_id: 'j1' }), { status: 202 }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderNewBookPage()
+
+    fireEvent.change(textArea(), { target: { value: 'キツネの絵本' } })
+    fireEvent.click(screen.getByRole('button', { name: 'あらすじを作る' }))
+
+    expect(await screen.findByText('synopsis screen')).toBeDefined()
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).draft).toBe(true)
+    expect(fetchMock.mock.calls[1][0]).toBe(`${API_BASE}/books/b1/plan`)
+    expect(fetchMock.mock.calls[1][1]?.method).toBe('POST')
+  })
+
+  it('opens the synopsis screen of a new draft to write by hand', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'b1', pages: [] }), { status: 201 }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderNewBookPage()
+
+    fireEvent.click(screen.getByRole('button', { name: 'あらすじを自分で書く' }))
+
+    expect(await screen.findByText('synopsis screen')).toBeDefined()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('deletes the new draft when making its synopsis fails', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 'b1', pages: [] }), { status: 201 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 500 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderNewBookPage()
+
+    fireEvent.change(textArea(), { target: { value: 'キツネの絵本' } })
+    fireEvent.click(screen.getByRole('button', { name: 'あらすじを作る' }))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(FAILED_MESSAGE)
+    expect(fetchMock.mock.calls[2][1]?.method).toBe('DELETE')
   })
 })

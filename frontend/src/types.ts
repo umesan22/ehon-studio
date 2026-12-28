@@ -41,11 +41,15 @@ export type Book = {
   character_sheet: string
   synopsis: string
   reference_image: string | null
+  // True while the synopsis is checked before the pages are made.
+  draft: boolean
   created_at: string
   pages: Page[]
+  // The job making the synopsis of a draft. Only GET /books/{id} gives it.
+  plan_job_id?: string | null
 }
 
-export type BookSummaryStatus = 'making' | 'done' | 'failed' | 'canceled'
+export type BookSummaryStatus = 'draft' | 'making' | 'done' | 'failed' | 'canceled'
 
 export type BookSummary = {
   id: string
@@ -66,6 +70,15 @@ export type CreateBookRequest = {
   narration: boolean
   page_count: number
   aspect: Aspect
+  // A draft opens the synopsis screen before the pages are made. Its request_text may be empty.
+  draft?: boolean
+}
+
+// The title, character name and synopsis lines of a draft, saved as they are typed.
+export type SavePlanRequest = {
+  title: string
+  character_name: string
+  synopsis: string[]
 }
 
 // Mirrors backend/ehon/pipeline/progress.py.

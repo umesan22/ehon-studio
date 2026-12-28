@@ -72,6 +72,7 @@ function book(pages: Page[]): Book {
     character_sheet: '',
     synopsis: '',
     reference_image: null,
+    draft: false,
     created_at: '2026-12-11T00:00:00Z',
     pages,
   }
@@ -86,6 +87,7 @@ function renderBookPage(state?: unknown): void {
     <MemoryRouter initialEntries={[{ pathname: '/books/b1', state }]}>
       <Routes>
         <Route path="/books/:id" element={<BookPage />} />
+        <Route path="/books/:id/synopsis" element={<p>synopsis screen</p>} />
         <Route path="/books" element={<p>books screen</p>} />
       </Routes>
     </MemoryRouter>,
@@ -129,6 +131,13 @@ afterEach(() => {
 })
 
 describe('BookPage', () => {
+  it('moves a draft without pages to its synopsis', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json({ ...book([]), draft: true })))
+    renderBookPage()
+
+    expect(await screen.findByText('synopsis screen')).toBeDefined()
+  })
+
   it('loads the book and shows its pages', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json(book([DONE_PAGE, { ...DONE_PAGE, index: 2 }])))
     vi.stubGlobal('fetch', fetchMock)
@@ -382,7 +391,7 @@ describe('BookPage', () => {
     )
 
     fireEvent.change(screen.getByLabelText('作りたい絵本'), { target: { value: 'キツネの絵本' } })
-    fireEvent.click(screen.getByRole('button', { name: '絵本を作る' }))
+    fireEvent.click(screen.getByRole('button', { name: 'すぐ絵本を作る' }))
 
     await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
     expect(FakeEventSource.instances[0].url).toBe(`${API_BASE}/jobs/j7/events`)

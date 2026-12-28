@@ -37,6 +37,7 @@ function sample(title: string, pages: Page[]): Book {
     character_sheet: '',
     synopsis: '',
     reference_image: null,
+    draft: false,
     created_at: '2026-12-11T00:00:00Z',
     pages,
   }
