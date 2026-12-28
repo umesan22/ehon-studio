@@ -172,6 +172,18 @@ describe('SynopsisPage', () => {
     expect(body.synopsis.some((line) => /[\r\n]/.test(line))).toBe(false)
   })
 
+  it('keeps the caret where a line break is typed in the middle of a line', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(PLANNED)))
+    renderPage()
+
+    const field = (await screen.findByLabelText('1ページ目')) as HTMLTextAreaElement
+    // Enter after 「コンが」 in 「コンが もりに いく。」.
+    fireEvent.change(field, { target: { value: 'コンが\n もりに いく。', selectionStart: 4, selectionEnd: 4 } })
+
+    expect(field.value).toBe('コンが  もりに いく。')
+    expect([field.selectionStart, field.selectionEnd]).toEqual([4, 4])
+  })
+
   it('does not save a name with ":"', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json(PLANNED))
     vi.stubGlobal('fetch', fetchMock)

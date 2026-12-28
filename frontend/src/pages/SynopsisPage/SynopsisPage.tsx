@@ -46,6 +46,10 @@ function synopsisLines(synopsis: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => lines[i] ?? '')
 }
 
+function oneLine(text: string): string {
+  return text.replace(/\r\n|\r|\n/g, ' ')
+}
+
 function fieldsOf(book: Book): Fields {
   return {
     title: book.title,
@@ -146,8 +150,16 @@ function SynopsisPage() {
   }
 
   // One line for each page: a typed or pasted line break becomes a space.
-  function updateLine(index: number, typed: string): void {
-    const value = typed.replace(/\r\n|\r|\n/g, ' ')
+  function updateLine(index: number, target: HTMLTextAreaElement): void {
+    const typed = target.value
+    const value = oneLine(typed)
+    if (value !== typed) {
+      // Changed in the field first, with the caret where it was: React then has
+      // nothing to write back, which would move the caret to the end.
+      const caret = oneLine(typed.slice(0, target.selectionStart)).length
+      target.value = value
+      target.setSelectionRange(caret, caret)
+    }
     setFields((prev) => (prev ? { ...prev, lines: prev.lines.map((line, i) => (i === index ? value : line)) } : prev))
     setSaved(false)
   }
@@ -251,7 +263,7 @@ function SynopsisPage() {
                   rows={2}
                   value={line}
                   maxLength={MAX_LINE}
-                  onChange={(e) => updateLine(i, e.target.value)}
+                  onChange={(e) => updateLine(i, e.target)}
                 />
               </li>
             ))}
