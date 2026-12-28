@@ -237,8 +237,12 @@ describe('SynopsisPage', () => {
     expect(button('この内容で絵本を作る').disabled).toBe(false)
   })
 
-  it('tells to wait when the synopsis is being made', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(json(PLANNED)).mockResolvedValueOnce(json({}, 409))
+  it('tells to wait and follows the job when the synopsis is being made', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json(PLANNED))
+      .mockResolvedValueOnce(json({}, 409))
+      .mockResolvedValueOnce(json({ ...PLANNED, plan_job_id: 'j9' }))
     vi.stubGlobal('fetch', fetchMock)
     renderPage()
 
@@ -247,6 +251,38 @@ describe('SynopsisPage', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'あらすじを作っている途中です。終わってから、もう一度ためしてください',
     )
+    await vi.waitFor(() =>
+      expect(FakeEventSource.instances.map((source) => source.url)).toEqual([`${API_BASE}/jobs/j9/events`]),
+    )
+  })
+
+  it('moves to the book screen when the book was made from another tab', async () => {
+    const page: Page = {
+      index: 1,
+      text: '',
+      reading: '',
+      ruby: [],
+      warnings: [],
+      image_prompt: '',
+      image: null,
+      image_with_text: null,
+      narration: true,
+      audio: null,
+      tts_engine: null,
+      status: 'pending',
+      failed_stage: null,
+    }
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json(PLANNED))
+      .mockResolvedValueOnce(json({}, 409))
+      .mockResolvedValueOnce(json({ ...PLANNED, draft: false, pages: [page] }))
+    vi.stubGlobal('fetch', fetchMock)
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: '保存' }))
+
+    expect(await screen.findByText(/^book screen/)).toBeDefined()
   })
 
   it('follows the job from the new book screen and shows the plan when it is done', async () => {

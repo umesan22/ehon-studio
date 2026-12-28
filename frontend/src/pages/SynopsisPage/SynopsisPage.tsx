@@ -164,6 +164,13 @@ function SynopsisPage() {
     setSaved(false)
   }
 
+  function fail(caught: unknown, fallback: string): void {
+    setError(errorMessage(caught, fallback))
+    // A 409 comes from a job left or a book that is no longer a draft: the book read
+    // again shows the job, or moves to the book screen.
+    if (caught instanceof ApiError && caught.status === 409) setRevision((r) => r + 1)
+  }
+
   async function save(bookId: string, current: Fields): Promise<void> {
     await saveDraftPlan(bookId, { title: current.title, character_name: current.name, synopsis: current.lines })
   }
@@ -175,7 +182,7 @@ function SynopsisPage() {
       await save(bookId, current)
       setSaved(true)
     } catch (caught) {
-      setError(errorMessage(caught, SAVE_FAILED_MESSAGE))
+      fail(caught, SAVE_FAILED_MESSAGE)
     } finally {
       setBusy(false)
     }
@@ -190,7 +197,7 @@ function SynopsisPage() {
       const { job_id } = await planDraft(bookId)
       setPlanJob({ id: job_id, running: true })
     } catch (caught) {
-      setError(errorMessage(caught, PLAN_FAILED_MESSAGE))
+      fail(caught, PLAN_FAILED_MESSAGE)
     } finally {
       setBusy(false)
     }
@@ -205,7 +212,7 @@ function SynopsisPage() {
       const { job_id } = await generateBook(bookId)
       started = { jobId: job_id }
     } catch (caught) {
-      setError(errorMessage(caught, GENERATE_FAILED_MESSAGE))
+      fail(caught, GENERATE_FAILED_MESSAGE)
       setBusy(false)
       return
     }
