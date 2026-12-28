@@ -243,6 +243,7 @@ describe('SynopsisPage', () => {
       .mockResolvedValueOnce(json(PLANNED))
       .mockResolvedValueOnce(json({}, 409))
       .mockResolvedValueOnce(json({ ...PLANNED, plan_job_id: 'j9' }))
+      .mockResolvedValueOnce(json(PLANNED))
     vi.stubGlobal('fetch', fetchMock)
     renderPage()
 
@@ -254,6 +255,10 @@ describe('SynopsisPage', () => {
     await vi.waitFor(() =>
       expect(FakeEventSource.instances.map((source) => source.url)).toEqual([`${API_BASE}/jobs/j9/events`]),
     )
+
+    FakeEventSource.instances[0].emit('done')
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(input('題名').matches(':disabled')).toBe(false)
   })
 
   it('moves to the book screen when the book was made from another tab', async () => {

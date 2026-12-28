@@ -110,12 +110,15 @@ function SynopsisPage() {
     }
   }, [id, revision])
 
+  // The message of a 409 told to wait for this job: it is over once the job ends.
   const handlePlanDone = useCallback(() => {
     setPlanJob(null)
+    setError(null)
     setRevision((r) => r + 1)
   }, [])
   const handlePlanEnded = useCallback(() => {
     setPlanJob((job) => (job ? { ...job, running: false } : job))
+    setError(null)
   }, [])
 
   if (loadFailed) {
