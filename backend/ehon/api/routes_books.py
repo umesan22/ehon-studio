@@ -145,9 +145,11 @@ def list_books(state: State) -> list[BookSummary]:
 
 @router.get("/books/{book_id}")
 def get_book(book_id: str, state: State) -> BookDetail:
-    book = _book(state, book_id)
+    # The job is read before the book: a job that ends in between is followed once more
+    # and ends at once, but a book read first could miss the plan the job saves.
     with state.page_lock:
         plan_job_id = state.plan_jobs.get(book_id)
+    book = _book(state, book_id)
     return BookDetail.model_validate({**book.model_dump(), "plan_job_id": plan_job_id})
 
 
@@ -282,18 +284,21 @@ def generate(book_id: str, state: State) -> JobResponse:
     saves its pages as "canceled" at "plan".
     """
     with _generate_lock:
-        book = _book(state, book_id)
+        # The book is read and its jobs counted with page_lock held: a PUT /plan or a
+        # PATCH in between would be saved over by the book read here.
         with state.page_lock:
+            book = _book(state, book_id)
             busy = any(key[0] == book_id for key in state.page_jobs)
-        if book.pages or busy:
-            raise HTTPException(status_code=409, detail="book already has pages")
-        lines = synopsis_lines(book.synopsis)
-        if book.draft and (len(lines) != book.page_count or not all(s.strip() for s in lines)):
-            raise HTTPException(status_code=409, detail="synopsis has an empty line")
-        indexes = range(1, book.page_count + 1)
-        # Counted before the pending pages are saved, so a PATCH never sees them without the job.
-        for index in indexes:
-            state.start_page_job(book_id, index)
+            if book.pages or busy:
+                raise HTTPException(status_code=409, detail="book already has pages")
+            lines = synopsis_lines(book.synopsis)
+            if book.draft and (len(lines) != book.page_count or not all(s.strip() for s in lines)):
+                raise HTTPException(status_code=409, detail="synopsis has an empty line")
+            indexes = range(1, book.page_count + 1)
+            # Counted before the pending pages are saved, so a PATCH never sees them
+            # without the job.
+            for index in indexes:
+                state.page_jobs[(book_id, index)] += 1
         was_draft = book.draft
         try:
             if was_draft:

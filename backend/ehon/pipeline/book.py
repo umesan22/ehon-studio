@@ -68,7 +68,7 @@ def split_character(character_sheet: str) -> tuple[str, str]:
 def with_character_name(character_sheet: str, name: str) -> str:
     """``character_sheet`` with its name changed to ``name``. The look stays."""
     _, look = split_character(character_sheet)
-    return f"{name}: {look}" if look else f"{name}: "
+    return f"{name}: {look}"
 
 
 def synopsis_lines(synopsis: str) -> list[str]:

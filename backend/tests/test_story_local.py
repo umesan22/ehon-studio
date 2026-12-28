@@ -638,6 +638,19 @@ def test_plan_book_makes_one_synopsis_line_per_page() -> None:
     assert llm.calls[0].system == prompts.plan_system_prompt("3-5", 3)
 
 
+def test_plan_book_makes_a_line_break_in_a_synopsis_line_a_space() -> None:
+    three = {**PLAN, "synopsis": ["コンが\nもりに いく。", "どんぐりを\r\nみつける。", "かえる。"]}
+    engine, _ = make_engine([json.dumps(three, ensure_ascii=False)])
+
+    plan = engine.plan_book("キツネ", "3-5", 3)
+
+    assert plan.synopsis.split("\n") == [
+        "1. コンが もりに いく。",
+        "2. どんぐりを みつける。",
+        "3. かえる。",
+    ]
+
+
 def test_plan_book_retries_when_the_synopsis_has_other_pages() -> None:
     engine, llm = make_engine(
         [

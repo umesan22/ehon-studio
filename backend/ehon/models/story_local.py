@@ -177,7 +177,9 @@ def _parse_plan(output: str, page_count: int) -> BookPlan:
     plan = _validate(_PlanOutput, output)
     if len(plan.synopsis) != page_count:
         raise _InvalidOutput(f"synopsis が{len(plan.synopsis)}つある。{page_count}つにする")
-    synopsis = "\n".join(f"{i}. {line}" for i, line in enumerate(plan.synopsis, 1))
+    # One line for each page: a line break in an item would add a page to the synopsis.
+    lines = (" ".join(line.splitlines()) for line in plan.synopsis)
+    synopsis = "\n".join(f"{i}. {line}" for i, line in enumerate(lines, 1))
     return _character_plan(plan, synopsis)
 
 

@@ -159,6 +159,17 @@ def test_book_saved_without_aspect_is_landscape(client: TestClient, data_dir: Pa
     assert client.get(f"/books/{book['id']}").json()["aspect"] == "landscape"
 
 
+def test_book_saved_without_draft_is_not_a_draft(client: TestClient, data_dir: Path) -> None:
+    book = create_book(client)
+    path = data_dir / "books" / book["id"] / "book.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["draft"]
+    path.write_text(json.dumps(saved), encoding="utf-8")
+
+    assert client.get(f"/books/{book['id']}").json()["draft"] is False
+    assert summary_of(client, book["id"])["status"] != "draft"
+
+
 @pytest.mark.parametrize("target", ["image", "all"])
 def test_regenerated_picture_of_portrait_book_stays_tall(
     client: TestClient, data_dir: Path, target: str
@@ -1288,6 +1299,27 @@ def test_the_job_of_a_plan_ends_before_its_last_event(
     assert save_plan(client, book["id"]).status_code == 200
 
 
+def test_get_a_draft_whose_plan_job_ends_meanwhile_gives_the_job(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job is read before the book, so a plan saved meanwhile is not missed."""
+    app = client.app
+    assert isinstance(app, FastAPI)
+    state = app.state.ehon
+    assert isinstance(state, AppState)
+    book = create_draft(client)
+    state.plan_jobs[book["id"]] = "j1"
+    read_book = state.store.get
+
+    def get(book_id: str) -> Book | None:
+        # The job saves the plan and ends while the book is read.
+        state.plan_jobs.pop(book_id, None)
+        return read_book(book_id)
+
+    monkeypatch.setattr(state.store, "get", get)
+    assert client.get(f"/books/{book['id']}").json()["plan_job_id"] == "j1"
+
+
 def test_plan_of_a_draft_without_request_text_is_409(client: TestClient) -> None:
     book = create_draft(client, request_text="")
     response = client.post(f"/books/{book['id']}/plan")
@@ -1385,6 +1417,46 @@ def test_generate_a_made_and_saved_plan_runs_no_plan_model(
     assert [page["status"] for page in done["pages"]] == ["done"] * 3
     assert (done["title"], done["character_sheet"]) == (made["title"], made["character_sheet"])
     assert calls == []
+
+
+def test_generate_counts_its_jobs_before_a_plan_can_be_saved(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A PUT /plan after generate read the book waits and is 409, so it is not saved over."""
+    app = client.app
+    assert isinstance(app, FastAPI)
+    state = app.state.ehon
+    assert isinstance(state, AppState)
+    book = create_draft(client)
+    save_plan(client, book["id"], synopsis=["a", "b", "c"])
+    read_book = state.store.get
+    answers: list[int] = []
+    threads: list[threading.Thread] = []
+
+    def get(book_id: str) -> Book | None:
+        if not threads:
+            # Another request comes while generate holds the book it read.
+            def put() -> None:
+                answers.append(save_plan(client, book_id, synopsis=["x", "y", "z"]).status_code)
+
+            thread = threading.Thread(target=put)
+            threads.append(thread)
+            thread.start()
+            thread.join(0.5)
+        return read_book(book_id)
+
+    release = block_jobs(client)
+    try:
+        monkeypatch.setattr(state.store, "get", get)
+        job_id = client.post(f"/books/{book['id']}/generate").json()["job_id"]
+        monkeypatch.setattr(state.store, "get", read_book)
+        threads[0].join(TIMEOUT)
+    finally:
+        release.set()
+    read_events(client, job_id)
+
+    assert answers == [409]
+    assert client.get(f"/books/{book['id']}").json()["synopsis"] == "1. a\n2. b\n3. c"
 
 
 def test_generate_a_draft_with_an_empty_line_is_409(client: TestClient) -> None:
