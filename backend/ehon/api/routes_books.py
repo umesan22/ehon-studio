@@ -7,14 +7,24 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
 from ehon.api import AppState, get_state
 from ehon.api.routes_reading import dictionary_paths
 from ehon.export.pdf import BookNotReadyError, build_book_pdf
-from ehon.pipeline.book import MAX_PAGES, MIN_PAGES, generate_book, resume_book
+from ehon.pipeline.book import (
+    MAX_PAGES,
+    MIN_PAGES,
+    generate_book,
+    join_synopsis,
+    plan_draft,
+    resume_book,
+    synopsis_lines,
+    with_character_name,
+)
+from ehon.pipeline.jobs import TERMINAL_STAGES
 from ehon.pipeline.page import RegenerateTarget, regenerate_page
-from ehon.pipeline.progress import PLAN_STAGE, EventFn
+from ehon.pipeline.progress import PLAN_STAGE, EventFn, ProgressEvent
 from ehon.reading.pipeline import generate_reading
 from ehon.schemas import DEFAULT_PAGE_COUNT, AgeRange, ArtStyle, Aspect, Book, BookSummary, Page
 
@@ -33,13 +43,52 @@ _generate_lock = threading.Lock()
 
 
 class CreateBookRequest(BaseModel):
-    request_text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    # Empty only for a draft, whose synopsis is written by hand.
+    request_text: Annotated[str, StringConstraints(strip_whitespace=True)]
     age_range: AgeRange = "3-5"
     art_style: ArtStyle = "watercolor"
     narration: bool = True
     # strict: 3.5 or "5" is not a page count.
     page_count: Annotated[int, Field(strict=True, ge=MIN_PAGES, le=MAX_PAGES)] = DEFAULT_PAGE_COUNT
     aspect: Aspect = "landscape"
+    draft: bool = False
+
+    @model_validator(mode="after")
+    def _request_text_unless_draft(self) -> "CreateBookRequest":
+        if not self.request_text and not self.draft:
+            raise ValueError("request_text must not be empty")
+        return self
+
+
+_Stripped = StringConstraints(strip_whitespace=True)
+
+
+def _one_line(value: str) -> str:
+    # The synopsis is saved one line for each page, so a line break would shift the pages.
+    if "\n" in value or "\r" in value:
+        raise ValueError("must be one line")
+    return value
+
+
+def _no_colon(value: str) -> str:
+    # The character sheet is "name: look", so a name with ":" would be cut in the wrong place.
+    if ":" in value:
+        raise ValueError("must not contain ':'")
+    return value
+
+
+_OneLine = AfterValidator(_one_line)
+
+
+class SavePlanRequest(BaseModel):
+    """The title, the character name and the synopsis lines of a draft, as they are typed."""
+
+    title: Annotated[str, _Stripped, StringConstraints(max_length=40), _OneLine]
+    character_name: Annotated[
+        str, _Stripped, StringConstraints(max_length=20), _OneLine, AfterValidator(_no_colon)
+    ]
+    # One line for each page. A line may be empty while the synopsis is being written.
+    synopsis: list[Annotated[str, _Stripped, StringConstraints(max_length=100), _OneLine]]
 
 
 class EditBookRequest(BaseModel):
@@ -56,6 +105,13 @@ class RegenerateRequest(BaseModel):
 
 class JobResponse(BaseModel):
     job_id: str
+
+
+class BookDetail(Book):
+    """A book as GET /books/{book_id} gives it: with the job making its plan, if any."""
+
+    # The queued or running job of POST /books/{book_id}/plan. Not saved in book.json.
+    plan_job_id: str | None = None
 
 
 def _book(state: AppState, book_id: str) -> Book:
@@ -77,6 +133,7 @@ def create_book(body: CreateBookRequest, state: State) -> Book:
     book = state.store.create(body.request_text, body.age_range, body.art_style, body.narration)
     book.page_count = body.page_count
     book.aspect = body.aspect
+    book.draft = body.draft
     state.store.save_book(book)
     return book
 
@@ -87,8 +144,13 @@ def list_books(state: State) -> list[BookSummary]:
 
 
 @router.get("/books/{book_id}")
-def get_book(book_id: str, state: State) -> Book:
-    return _book(state, book_id)
+def get_book(book_id: str, state: State) -> BookDetail:
+    # The job is read before the book: a job that ends in between is followed once more
+    # and ends at once, but a book read first could miss the plan the job saves.
+    with state.page_lock:
+        plan_job_id = state.plan_jobs.get(book_id)
+    book = _book(state, book_id)
+    return BookDetail.model_validate({**book.model_dump(), "plan_job_id": plan_job_id})
 
 
 @router.patch("/books/{book_id}")
@@ -123,29 +185,131 @@ def delete_book(book_id: str, state: State) -> Response:
     return Response(status_code=204)
 
 
+# The key of page_jobs that counts the job of the plan of a draft: no page has index 0.
+PLAN_JOB_INDEX = 0
+
+
+def _check_draft(state: AppState, book: Book) -> None:
+    """409 unless ``book`` is a draft without pages and without a job. Hold page_lock."""
+    if not book.draft or book.pages:
+        raise HTTPException(status_code=409, detail="book is not a draft")
+    if any(key[0] == book.id for key in state.page_jobs):
+        raise HTTPException(status_code=409, detail="book is being generated")
+
+
+@router.post("/books/{book_id}/plan", status_code=202)
+def make_draft_plan(book_id: str, state: State) -> JobResponse:
+    """Queue the job that makes the title, the main character and the synopsis (plan_draft).
+
+    What the book had is replaced when the job is done, and kept when it fails or
+    is canceled. 409 unless the book is a draft without pages and without a job,
+    and for a draft without a theme to make the synopsis from.
+    """
+    stop = threading.Event()
+
+    def end() -> None:
+        state.end_plan_job(book_id, PLAN_JOB_INDEX)
+
+    def job(emit: EventFn) -> None:
+        ended = False
+
+        def finish() -> None:
+            nonlocal ended
+            if not ended:
+                ended = True
+                end()
+
+        def forward(event: ProgressEvent) -> None:
+            # The job is ended before its last event: a screen that reloads the
+            # book on it must find the book without the job.
+            if event.stage in TERMINAL_STAGES:
+                finish()
+            emit(event)
+
+        try:
+            plan_draft(
+                book_id, store=state.store, engines=state.engines, on_event=forward, stop=stop
+            )
+        finally:
+            finish()
+
+    with _generate_lock:
+        book = _book(state, book_id)
+        # The job is submitted with page_lock held, so it cannot end before its id is kept.
+        with state.page_lock:
+            _check_draft(state, book)
+            if not book.request_text:
+                raise HTTPException(status_code=409, detail="book has no request text")
+            state.page_jobs[(book_id, PLAN_JOB_INDEX)] += 1
+            job_id = state.jobs.submit(job, stop=stop, on_skip=end)
+            state.plan_jobs[book_id] = job_id
+
+    return JobResponse(job_id=job_id)
+
+
+@router.put("/books/{book_id}/plan")
+def save_draft_plan(book_id: str, body: SavePlanRequest, state: State) -> Book:
+    """Save the title, the character name and the synopsis of a draft as they are given.
+
+    They are not made kana. The look of the main character stays. 422 when the
+    synopsis does not have one line for each page; 409 unless the book is a draft
+    without pages and without a job.
+    """
+    with state.page_lock:
+        book = _book(state, book_id)
+        _check_draft(state, book)
+        if len(body.synopsis) != book.page_count:
+            raise HTTPException(
+                status_code=422, detail=f"synopsis must have {book.page_count} lines"
+            )
+        book.title = body.title
+        book.character_sheet = (
+            with_character_name(book.character_sheet, body.character_name)
+            if body.character_name or book.character_sheet
+            else ""
+        )
+        book.synopsis = join_synopsis(body.synopsis)
+        state.store.save_book(book)
+    return book
+
+
 @router.post("/books/{book_id}/generate", status_code=202)
 def generate(book_id: str, state: State) -> JobResponse:
     """Queue the job that makes every page of the book (generate_book).
 
     Its ``page_count`` pages are saved as pending right away, so the book shows
     them while the job waits. 409 when the book already has pages or a job of
-    one of its pages is left. A job canceled while it waits saves its pages as
-    "canceled" at "plan".
+    one of its pages is left, and for a draft with an empty synopsis line. A draft
+    is no longer a draft once the job is queued. A job canceled while it waits
+    saves its pages as "canceled" at "plan".
     """
     with _generate_lock:
-        book = _book(state, book_id)
+        # The book is read and its jobs counted with page_lock held: a PUT /plan or a
+        # PATCH in between would be saved over by the book read here.
         with state.page_lock:
+            book = _book(state, book_id)
             busy = any(key[0] == book_id for key in state.page_jobs)
-        if book.pages or busy:
-            raise HTTPException(status_code=409, detail="book already has pages")
-        indexes = range(1, book.page_count + 1)
-        # Counted before the pending pages are saved, so a PATCH never sees them without the job.
-        for index in indexes:
-            state.start_page_job(book_id, index)
+            if book.pages or busy:
+                raise HTTPException(status_code=409, detail="book already has pages")
+            lines = synopsis_lines(book.synopsis)
+            if book.draft and (len(lines) != book.page_count or not all(s.strip() for s in lines)):
+                raise HTTPException(status_code=409, detail="synopsis has an empty line")
+            indexes = range(1, book.page_count + 1)
+            # Counted before the pending pages are saved, so a PATCH never sees them
+            # without the job.
+            for index in indexes:
+                state.page_jobs[(book_id, index)] += 1
+        was_draft = book.draft
         try:
+            if was_draft:
+                book.draft = False
+                state.store.save_book(book)
             for index in indexes:
                 state.store.save_page(book_id, Page(index=index, narration=book.narration))
         except BaseException:
+            if was_draft:
+                book.draft = True
+                state.store.save_book(book)
             for index in indexes:
                 state.end_page_job(book_id, index)
             raise

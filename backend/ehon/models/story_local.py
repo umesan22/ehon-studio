@@ -76,11 +76,14 @@ class _PageOutput(BaseModel):
     image_prompt: _Text
 
 
-class _PlanOutput(BaseModel):
+class _CharacterOutput(BaseModel):
     title: _Text
     name: _Text
     appearance: _Text
     marks: list[_Text] = Field(min_length=prompts.PLAN_MARKS, max_length=prompts.PLAN_MARKS)
+
+
+class _PlanOutput(_CharacterOutput):
     # One line per page. The number of pages is checked in _parse_plan.
     synopsis: list[_Text] = Field(min_length=1)
 
@@ -159,18 +162,34 @@ def _prefer_page(new: PageDraft, kept: PageDraft, age_range: AgeRange) -> bool:
     return _within_limit(new, age_range) or not _within_limit(kept, age_range)
 
 
+def _character_plan(character: _CharacterOutput, synopsis: str) -> BookPlan:
+    look = f"{character.appearance}, with {', '.join(character.marks)}"
+    character_sheet = f"{character.name}: {look}"
+    return BookPlan(
+        title=character.title,
+        character_sheet=character_sheet,
+        synopsis=synopsis,
+        reference_prompt=prompts.reference_prompt(character_sheet),
+    )
+
+
 def _parse_plan(output: str, page_count: int) -> BookPlan:
     plan = _validate(_PlanOutput, output)
     if len(plan.synopsis) != page_count:
         raise _InvalidOutput(f"synopsis が{len(plan.synopsis)}つある。{page_count}つにする")
-    look = f"{plan.appearance}, with {', '.join(plan.marks)}"
-    character_sheet = f"{plan.name}: {look}"
-    return BookPlan(
-        title=plan.title,
-        character_sheet=character_sheet,
-        synopsis="\n".join(f"{i}. {line}" for i, line in enumerate(plan.synopsis, 1)),
-        reference_prompt=prompts.reference_prompt(character_sheet),
+    # One line for each page: a line break in an item would add a page to the synopsis.
+    lines = (" ".join(line.splitlines()) for line in plan.synopsis)
+    synopsis = "\n".join(f"{i}. {line}" for i, line in enumerate(lines, 1))
+    return _character_plan(plan, synopsis)
+
+
+def _parse_synopsis_plan(output: str, synopsis: str, title: str, name: str) -> BookPlan:
+    """The plan of ``output``, with ``synopsis`` and the ``title`` and ``name`` given, if any."""
+    character = _validate(_CharacterOutput, output)
+    character = character.model_copy(
+        update={"title": title or character.title, "name": name or character.name}
     )
+    return _character_plan(character, synopsis)
 
 
 class _LoadedModel:
@@ -344,6 +363,48 @@ class LocalStoryEngine:
             prompts.plan_user_prompt(request_text, age_range, mark_kinds, mark_color, name_style),
             PLAN_MAX_NEW_TOKENS,
             lambda output: _parse_plan(output, page_count),
+            make_on_token,
+        )
+        if on_progress is not None:
+            on_progress(total, total)
+        return plan
+
+    def plan_from_synopsis(
+        self,
+        synopsis: str,
+        age_range: AgeRange,
+        title: str,
+        name: str,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        """Decide the title and the main character of a book from its ``synopsis``.
+
+        The synopsis is kept as it is, and so are a ``title`` and ``name`` that
+        are not empty, even when the model writes others. The marks and the sound
+        of the name are picked as in plan_book. Progress is as in plan_book.
+        """
+        mark_kinds = self._rng.sample(prompts.MARK_KINDS, prompts.PLAN_MARKS)
+        mark_color = self._rng.choice(prompts.MARK_COLORS)
+        name_style = self._rng.choice(prompts.NAME_STYLES)
+        total = PLAN_OUTPUT_CHARS
+        done = 0
+
+        def on_token(piece: str) -> None:
+            nonlocal done
+            done += len(piece)
+            if on_progress is not None:
+                on_progress(min(done, total), total)
+
+        def make_on_token() -> Callable[[str], None] | None:
+            return on_token if on_progress is not None else None
+
+        plan = self._ask(
+            prompts.synopsis_plan_system_prompt(age_range),
+            prompts.synopsis_plan_user_prompt(
+                synopsis, age_range, title, name, mark_kinds, mark_color, name_style
+            ),
+            PLAN_MAX_NEW_TOKENS,
+            lambda output: _parse_synopsis_plan(output, synopsis, title, name),
             make_on_token,
         )
         if on_progress is not None:

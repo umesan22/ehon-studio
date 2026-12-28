@@ -11,6 +11,7 @@ pages of a book that was stopped the same way, from the stage each page was
 stopped at.
 """
 
+import re
 import threading
 
 from ehon.models import prompts
@@ -53,6 +54,45 @@ def kana_plan(plan: BookPlan, age_range: AgeRange) -> BookPlan:
     )
 
 
+def split_character(character_sheet: str) -> tuple[str, str]:
+    """The name and the look of a character sheet "name: look".
+
+    A sheet without ": " is all look, with no name.
+    """
+    name, colon, look = character_sheet.partition(": ")
+    if not colon:
+        return "", character_sheet.strip()
+    return name.strip(), look.strip()
+
+
+def with_character_name(character_sheet: str, name: str) -> str:
+    """``character_sheet`` with its name changed to ``name``. The look stays."""
+    _, look = split_character(character_sheet)
+    return f"{name}: {look}"
+
+
+def synopsis_lines(synopsis: str) -> list[str]:
+    """The lines of a synopsis saved as "N. ..." lines, without their page numbers."""
+    return [re.sub(r"^\d+\.\s?", "", line) for line in synopsis.split("\n")] if synopsis else []
+
+
+def join_synopsis(lines: list[str]) -> str:
+    """A synopsis of "N. ..." lines, one for each of ``lines``."""
+    return "\n".join(f"{i}. {line}" for i, line in enumerate(lines, 1))
+
+
+def plan_needed(book: Book) -> bool:
+    """Whether the plan stage has something to decide: a synopsis, a title, a look or a name.
+
+    The name is missing only in a sheet "name: look" with an empty name, such as
+    one whose name was cleared on the draft. A sheet without ": " has no name to
+    decide.
+    """
+    name, look = split_character(book.character_sheet)
+    no_name = ": " in book.character_sheet and not name
+    return not book.synopsis.strip() or not book.title.strip() or not look or no_name
+
+
 def plan_story(
     store: BookStore, engines: Engines, book: Book, on_progress: ProgressFn | None = None
 ) -> BookPlan:
@@ -70,6 +110,80 @@ def plan_story(
     return plan
 
 
+def make_plan(
+    store: BookStore, engines: Engines, book: Book, on_progress: ProgressFn | None = None
+) -> BookPlan:
+    """The plan of ``book``, decided by the model only for what it does not have yet.
+
+    A book without a synopsis is planned whole (plan_story). A book with a synopsis,
+    such as one checked or written before its pages were made, keeps it as it is,
+    and its title, character name and look when they are not empty. The model
+    decides the others (plan_from_synopsis); only what it decides is made kana for
+    0 to 5 years. A book that has them all is not given to the model.
+    The plan is saved in book.json, except when ``on_progress`` raises.
+    """
+    if not book.synopsis.strip():
+        return plan_story(store, engines, book, on_progress)
+    if plan_needed(book):
+        name, look = split_character(book.character_sheet)
+        plan = engines.story.plan_from_synopsis(
+            book.synopsis, book.age_range, book.title, name, on_progress
+        )
+        model_name, model_look = split_character(plan.character_sheet)
+        book.title = book.title or kana_text(plan.title, book.age_range)
+        name = name or kana_text(model_name, book.age_range)
+        book.character_sheet = f"{name}: {look or model_look}"
+        store.save_book(book)
+    elif on_progress is not None:
+        on_progress(1, 1)
+    return BookPlan(
+        title=book.title,
+        character_sheet=book.character_sheet,
+        synopsis=book.synopsis,
+        reference_prompt=prompts.reference_prompt(book.character_sheet),
+    )
+
+
+def plan_draft(
+    book_id: str,
+    *,
+    store: BookStore | None = None,
+    engines: Engines | None = None,
+    on_event: EventFn | None = None,
+    stop: threading.Event | None = None,
+) -> Book:
+    """Make the title, the main character and the synopsis of a draft book, all again.
+
+    Only the "plan" stage runs (plan_story). Nothing is saved when it fails or
+    ``stop`` is set: a "failed" or "canceled" event is sent and StageError or
+    Canceled is raised.
+
+    Raises ValueError when the book is not a draft or has pages.
+    """
+    from ehon.pipeline.page import Canceled, StageError, attempt_stage, defaults, load_book
+
+    store, engines = defaults(store, engines)
+    book = load_book(store, book_id)
+    if not book.draft or book.pages:
+        raise ValueError(f"book {book_id!r} is not a draft")
+    tracker = ProgressTracker((PLAN_STAGE,), on_event)
+    try:
+        attempt_stage(
+            tracker,
+            PLAN_STAGE,
+            lambda on_progress: plan_story(store, engines, book, on_progress),
+            stop=stop,
+        )
+    except Canceled as canceled:
+        tracker.canceled(canceled.stage)
+        raise
+    except StageError as error:
+        tracker.failed(error.stage, str(error.__cause__))
+        raise
+    tracker.done()
+    return book
+
+
 def draw_reference(
     store: BookStore, engines: Engines, book: Book, prompt: str, on_progress: ProgressFn
 ) -> None:
@@ -85,22 +199,19 @@ def draw_reference(
 def plan_book(store: BookStore, engines: Engines, book: Book, on_progress: ProgressFn) -> None:
     """Decide the plan of ``book``, draw its reference picture and save both in book.json.
 
-    Used when a page is made by itself. A book that has a plan already (its
-    character sheet is not empty), such as one whose reference picture failed
-    in generate_book, keeps it: only the reference picture is drawn, from the
+    Used when a page is made by itself. The plan is made by make_plan, so a book
+    that has a plan already, such as one whose reference picture failed in
+    generate_book, keeps it: only the reference picture is drawn, from the
     character sheet, so the plan stays in line with the pages already written.
     Progress is reported in PLAN_UNITS + REFERENCE_UNITS units.
     """
     total = PLAN_UNITS + REFERENCE_UNITS
-    if book.character_sheet:
-        prompt = prompts.reference_prompt(book.character_sheet)
-    else:
 
-        def on_text(done: int, units: int) -> None:
-            # Within PLAN_UNITS, so the progress does not go back at on_progress(PLAN_UNITS).
-            on_progress(PLAN_UNITS * min(done, units) // units if units > 0 else 0, total)
+    def on_text(done: int, units: int) -> None:
+        # Within PLAN_UNITS, so the progress does not go back at on_progress(PLAN_UNITS).
+        on_progress(PLAN_UNITS * min(done, units) // units if units > 0 else 0, total)
 
-        prompt = plan_story(store, engines, book, on_text).reference_prompt
+    prompt = make_plan(store, engines, book, on_text).reference_prompt
     on_progress(PLAN_UNITS, total)
 
     def on_step(done: int, steps: int) -> None:
@@ -121,7 +232,7 @@ def generate_book(
 ) -> Book:
     """Make every page of a saved book, one stage at a time over all the pages.
 
-    The order is plan, then the story of every page from the first one, their
+    The order is plan (make_plan), then the story of every page from the first one, their
     readings, the reference picture and the pictures of every page, their text
     layers and, for a book read aloud, their audio. ``page_count`` pages are
     saved as pending first, and each page is saved after each of its stages.
@@ -190,7 +301,7 @@ def resume_book(
 
     The pages are made like in generate_book, one stage at a time over all the
     pages, each from its own stage (resume_stages) to the last one. The book is
-    planned first when it has no plan yet, and the reference picture is drawn at
+    planned first (make_plan) when its plan is not finished, and the reference picture is drawn at
     the start of the "image" stage when it is missing. Failures and ``stop`` are
     handled like in generate_book. The other pages are not changed.
 
@@ -214,7 +325,7 @@ def resume_book(
         engines,
         book,
         page_stages,
-        plan_first=not book.character_sheet,
+        plan_first=plan_needed(book),
         on_event=on_event,
         stop=stop,
     )
@@ -278,7 +389,7 @@ def _make_pages(
                 plan = attempt_stage(
                     tracker,
                     PLAN_STAGE,
-                    lambda on_progress: plan_story(store, engines, book, on_progress),
+                    lambda on_progress: make_plan(store, engines, book, on_progress),
                     stop=stop,
                 )
             except StageError as error:

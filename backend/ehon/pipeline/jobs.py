@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 JobStatus = Literal["queued", "running", "done", "failed", "canceled"]
 JobFn = Callable[[EventFn], object]
-_TERMINAL_STAGES = frozenset({"done", "failed", "canceled"})
+TERMINAL_STAGES = frozenset({"done", "failed", "canceled"})
 
 
 class JobNotCancelable(ValueError):
@@ -91,7 +91,7 @@ class JobManager:
         """
         with self._lock:
             job = self._jobs[job_id]
-            if job.stop is None or job.status in _TERMINAL_STAGES:
+            if job.stop is None or job.status in TERMINAL_STAGES:
                 raise JobNotCancelable(f"job {job_id} cannot be canceled")
             job.stop.set()
             skipped = job.status == "queued"
@@ -121,7 +121,7 @@ class JobManager:
         with self._lock:
             job = self._jobs[job_id]
             past = list(job.events)
-            finished = job.status in _TERMINAL_STAGES
+            finished = job.status in TERMINAL_STAGES
             if not finished:
                 job.listeners.append((loop, listener))
         try:
@@ -132,7 +132,7 @@ class JobManager:
             while True:
                 event = await listener.get()
                 yield event
-                if event.stage in _TERMINAL_STAGES:
+                if event.stage in TERMINAL_STAGES:
                     return
         finally:
             with self._lock:
@@ -142,11 +142,11 @@ class JobManager:
     def _publish(self, job_id: str, event: ProgressEvent) -> None:
         with self._lock:
             job = self._jobs[job_id]
-            if job.status in _TERMINAL_STAGES:
+            if job.status in TERMINAL_STAGES:
                 # Nothing is sent after the last event.
                 return
             job.events.append(event)
-            if event.stage in _TERMINAL_STAGES:
+            if event.stage in TERMINAL_STAGES:
                 job.status = event.stage
             listeners = list(job.listeners)
         for loop, listener in listeners:

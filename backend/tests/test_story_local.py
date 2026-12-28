@@ -459,6 +459,55 @@ def test_plan_book_lets_an_error_of_on_progress_out() -> None:
     assert len(llm.calls) == 1
 
 
+CHARACTER = {key: PLAN[key] for key in ("title", "name", "appearance", "marks")}
+WRITTEN_SYNOPSIS = "1. 小丸が森に入る。\n2. 花を見つけた。\n3. 家に帰った。"
+
+
+def test_plan_from_synopsis_keeps_the_synopsis() -> None:
+    engine, llm = make_engine([json.dumps(CHARACTER, ensure_ascii=False)])
+    progress: list[tuple[int, int]] = []
+
+    plan = engine.plan_from_synopsis(
+        WRITTEN_SYNOPSIS, "3-5", "", "", lambda done, total: progress.append((done, total))
+    )
+
+    assert plan.synopsis == WRITTEN_SYNOPSIS
+    assert plan.title == "コンと どんぐり"
+    assert plan.character_sheet == (
+        "コン: a small orange fox, with a big green scarf, a tall red hat, shiny yellow boots"
+    )
+    assert plan.reference_prompt == prompts.reference_prompt(plan.character_sheet)
+    assert llm.calls[0].system == prompts.synopsis_plan_system_prompt("3-5")
+    assert WRITTEN_SYNOPSIS in llm.calls[0].prompt
+    assert "このまま使う" not in llm.calls[0].prompt
+    assert progress[-1][0] == progress[-1][1]
+
+
+def test_plan_from_synopsis_uses_a_given_title_and_name() -> None:
+    engine, llm = make_engine([json.dumps(CHARACTER, ensure_ascii=False)])
+
+    plan = engine.plan_from_synopsis(WRITTEN_SYNOPSIS, "3-5", "森の花", "小丸")
+
+    assert plan.title == "森の花"
+    assert plan.character_sheet.startswith("小丸: a small orange fox")
+    assert "題名: 森の花（このまま使う）" in llm.calls[0].prompt
+    assert "主人公の名前: 小丸（このまま使う）" in llm.calls[0].prompt
+    assert "名前の響き" not in llm.calls[0].prompt
+
+
+def test_plan_from_synopsis_retries_without_marks() -> None:
+    wrong = {**CHARACTER, "marks": []}
+    engine, llm = make_engine(
+        [json.dumps(wrong, ensure_ascii=False), json.dumps(CHARACTER, ensure_ascii=False)]
+    )
+
+    plan = engine.plan_from_synopsis(WRITTEN_SYNOPSIS, "6-8", "", "")
+
+    assert plan.synopsis == WRITTEN_SYNOPSIS
+    assert len(llm.calls) == 2
+    assert "marks" in llm.calls[1].prompt
+
+
 def test_plan_book_retries_when_marks_are_not_three() -> None:
     wrong = {**PLAN, "marks": ["a big green scarf"]}
     engine, llm = make_engine(
@@ -587,6 +636,19 @@ def test_plan_book_makes_one_synopsis_line_per_page() -> None:
         f"{i}. {line}" for i, line in enumerate(PLAN["synopsis"][:3], 1)
     ]
     assert llm.calls[0].system == prompts.plan_system_prompt("3-5", 3)
+
+
+def test_plan_book_makes_a_line_break_in_a_synopsis_line_a_space() -> None:
+    three = {**PLAN, "synopsis": ["コンが\nもりに いく。", "どんぐりを\r\nみつける。", "かえる。"]}
+    engine, _ = make_engine([json.dumps(three, ensure_ascii=False)])
+
+    plan = engine.plan_book("キツネ", "3-5", 3)
+
+    assert plan.synopsis.split("\n") == [
+        "1. コンが もりに いく。",
+        "2. どんぐりを みつける。",
+        "3. かえる。",
+    ]
 
 
 def test_plan_book_retries_when_the_synopsis_has_other_pages() -> None:

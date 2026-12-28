@@ -158,38 +158,54 @@ def page_user_prompt(book: Book, page_index: int) -> str:
 書くページ: {page}"""
 
 
+def _character_rules(age_range: AgeRange, written: str) -> list[str]:
+    """Rules on the title, the name and the look of the main character of a plan.
+
+    ``written`` names what the model writes in Japanese, such as "題名と名前".
+    """
+    rule = AGE_RULES[age_range]
+    return [
+        f"- 対象年齢は{rule.label}。{written}は、この年齢の子が読める言葉で書く。"
+        f"文字の使い方: {_script_rule(age_range)}",
+        *_word_rules(age_range),
+        "- 主人公の名前は、その動物や人物に合う、呼びやすい名前にする。"
+        "主人公が動物や生き物、物のときは、人の名前にせず、"
+        "ペットにつけるような短くてかわいい名前にし、依頼にある名前の響きに従う。"
+        "主人公が人のときは、人らしい名前にする。"
+        "ほかの動物の鳴き声（「にゃ」「わん」など）を名前に入れない。",
+        "- appearance は主人公がどんな姿かを英語の短い句で書く。"
+        "動物のときは、足の数としっぽの数も書く"
+        '（例: "a small orange fox with four legs and one tail"）。'
+        "人や物のときは、足の数を書かない。",
+        f"- marks は、どのページの挿絵でも主人公だと分かる見た目の目印を{PLAN_MARKS}つ、"
+        "英語の短い句で書く。marks は、この絵本の依頼と主人公に合わせて、"
+        "この絵本のために新しく考える。色、形、模様、持ち物、体の特徴などから、"
+        "種類の違うものを選ぶ。どれも大げさで目立つものにする。"
+        "依頼にある目印の種類の順に1つずつ作り、いちばん目立つ色をどれか1つ以上に使う。",
+    ]
+
+
+def _character_shape() -> dict[str, object]:
+    return {
+        "title": "題名",
+        "name": "主人公の名前",
+        "appearance": "主人公の見た目（英語）",
+        "marks": [f"目印{i}（英語）" for i in range(1, PLAN_MARKS + 1)],
+    }
+
+
 def plan_system_prompt(age_range: AgeRange, page_count: int) -> str:
     """System instruction for planning a whole book of ``page_count`` pages."""
-    rule = AGE_RULES[age_range]
     shape = json.dumps(
         {
-            "title": "題名",
-            "name": "主人公の名前",
-            "appearance": "主人公の見た目（英語）",
-            "marks": [f"目印{i}（英語）" for i in range(1, PLAN_MARKS + 1)],
+            **_character_shape(),
             "synopsis": [f"{i}ページ目のあらすじ" for i in range(1, page_count + 1)],
         },
         ensure_ascii=False,
     )
     rules = "\n".join(
         [
-            f"- 対象年齢は{rule.label}。題名と名前とあらすじは、この年齢の子が読める言葉で書く。"
-            f"文字の使い方: {_script_rule(age_range)}",
-            *_word_rules(age_range),
-            "- 主人公の名前は、その動物や人物に合う、呼びやすい名前にする。"
-            "主人公が動物や生き物、物のときは、人の名前にせず、"
-            "ペットにつけるような短くてかわいい名前にし、依頼にある名前の響きに従う。"
-            "主人公が人のときは、人らしい名前にする。"
-            "ほかの動物の鳴き声（「にゃ」「わん」など）を名前に入れない。",
-            "- appearance は主人公がどんな姿かを英語の短い句で書く。"
-            "動物のときは、足の数としっぽの数も書く"
-            '（例: "a small orange fox with four legs and one tail"）。'
-            "人や物のときは、足の数を書かない。",
-            f"- marks は、どのページの挿絵でも主人公だと分かる見た目の目印を{PLAN_MARKS}つ、"
-            "英語の短い句で書く。marks は、この絵本の依頼と主人公に合わせて、"
-            "この絵本のために新しく考える。色、形、模様、持ち物、体の特徴などから、"
-            "種類の違うものを選ぶ。どれも大げさで目立つものにする。"
-            "依頼にある目印の種類の順に1つずつ作り、いちばん目立つ色をどれか1つ以上に使う。",
+            *_character_rules(age_range, "題名と名前とあらすじ"),
             f"- synopsis は{page_count}つ。1ページに1つ、そのページで何が起きるかを1文で書く。",
             "- 始まり、出来事、終わりのある話にする。"
             f"最後の{page_count}ページ目で話を終える（結末にする）。"
@@ -202,6 +218,28 @@ def plan_system_prompt(age_range: AgeRange, page_count: int) -> str:
     )
     return f"""{role}
 依頼が一言だけでも、足りない設定は自分で決めます。
+
+出力は次の形の JSON だけにします。説明や前置き、コードブロックの記号は書きません。
+{shape}
+
+決まり:
+{rules}"""
+
+
+def synopsis_plan_system_prompt(age_range: AgeRange) -> str:
+    """System instruction for deciding the title and the main character from a synopsis."""
+    shape = json.dumps(_character_shape(), ensure_ascii=False)
+    rules = "\n".join(
+        [
+            *_character_rules(age_range, "題名と名前"),
+            "- 主人公は、あらすじの中心になる人物や動物にする。"
+            "あらすじに主人公の名前があるときは、その名前にする。",
+            "- 題名は、あらすじの話に合うものにする。",
+            "- 依頼に「このまま使う」とある題名や名前は、そのまま書く。",
+        ]
+    )
+    return f"""あなたは子ども向けの絵本作家です。
+あらすじが決まっている絵本の、題名と主人公を決めます。
 
 出力は次の形の JSON だけにします。説明や前置き、コードブロックの記号は書きません。
 {shape}
@@ -247,6 +285,32 @@ def plan_user_prompt(
         f"目印の種類: {ordinals}。いちばん目立つ色は{mark_color}。\n"
         f"名前の響き（主人公が動物や生き物、物のとき）: {name_style}。"
     )
+
+
+def synopsis_plan_user_prompt(
+    synopsis: str,
+    age_range: AgeRange,
+    title: str,
+    name: str,
+    mark_kinds: Sequence[str],
+    mark_color: str,
+    name_style: str,
+) -> str:
+    """User message for deciding the title and the main character from ``synopsis``.
+
+    A ``title`` or ``name`` that is not empty is given to be used as it is. The
+    other arguments are as in plan_user_prompt.
+    """
+    ordinals = "、".join(f"{i}つ目は{kind}" for i, kind in enumerate(mark_kinds, start=1))
+    lines = [f"あらすじ:\n{synopsis}", f"対象年齢: {AGE_RULES[age_range].label}"]
+    if title:
+        lines.append(f"題名: {title}（このまま使う）")
+    if name:
+        lines.append(f"主人公の名前: {name}（このまま使う）")
+    lines.append(f"目印の種類: {ordinals}。いちばん目立つ色は{mark_color}。")
+    if not name:
+        lines.append(f"名前の響き（主人公が動物や生き物、物のとき）: {name_style}。")
+    return "\n".join(lines)
 
 
 RESOLVER_SYSTEM_PROMPT = """あなたは日本語の読み方を判断します。

@@ -18,9 +18,16 @@ from ehon.pipeline.book import (
     PLAN_UNITS,
     REFERENCE_UNITS,
     generate_book,
+    join_synopsis,
+    make_plan,
+    plan_draft,
+    plan_needed,
     reference_seed,
     resume_book,
     resume_stages,
+    split_character,
+    synopsis_lines,
+    with_character_name,
 )
 from ehon.pipeline.page import (
     Canceled,
@@ -1101,3 +1108,215 @@ def test_the_plan_of_a_page_reports_its_text_within_its_own_units(tmp_path: Path
     assert plan[-1] == 100
     overall = [e.overall_percent for e in events]
     assert overall == sorted(overall)
+
+
+# Drafts: a synopsis checked or written before the pages are made
+
+
+class SynopsisPlanEngine(RecordingStoryEngine):
+    """Keeps the arguments of each plan_from_synopsis call. Answers in kanji."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.synopsis_plans: list[tuple[str, str, str]] = []
+
+    def plan_from_synopsis(
+        self,
+        synopsis: str,
+        age_range: AgeRange,
+        title: str,
+        name: str,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        self.synopsis_plans.append((synopsis, title, name))
+        plan = super().plan_from_synopsis(synopsis, age_range, title, name, on_progress)
+        return plan.model_copy(
+            update={
+                "title": title or "森の 花",
+                "character_sheet": f"{name or '小丸'}: a small orange fox, with a red hat",
+            }
+        )
+
+
+WRITTEN = join_synopsis(["小丸が森に入る。", "花を見つけた。", "家に帰った。"])
+
+
+def draft_book(
+    store: BookStore, *, title: str = "", sheet: str = "", synopsis: str = WRITTEN
+) -> Book:
+    book = store.create("", age_range="3-5")
+    book.page_count = 3
+    book.draft = True
+    book.title = title
+    book.character_sheet = sheet
+    book.synopsis = synopsis
+    store.save_book(book)
+    return book
+
+
+def test_split_character_and_change_its_name() -> None:
+    assert split_character("コン: a fox") == ("コン", "a fox")
+    assert split_character("a fox named Kon") == ("", "a fox named Kon")
+    assert split_character(": a fox") == ("", "a fox")
+    assert with_character_name("コン: a fox", "ポン") == "ポン: a fox"
+    assert with_character_name("", "ポン") == "ポン: "
+    assert with_character_name("a fox named Kon", "ポン") == "ポン: a fox named Kon"
+
+
+def test_synopsis_lines_drop_the_page_numbers() -> None:
+    assert synopsis_lines("1. きつねが いた。\n2. \n10. おわり。") == [
+        "きつねが いた。",
+        "",
+        "おわり。",
+    ]
+    assert synopsis_lines("") == []
+    assert join_synopsis(["a", "", "c"]) == "1. a\n2. \n3. c"
+
+
+def test_plan_needed() -> None:
+    full = Book(
+        id="00000001", request_text="", title="t", character_sheet="コン: a fox", synopsis="1. a"
+    )
+    assert not plan_needed(full)
+    assert plan_needed(full.model_copy(update={"synopsis": ""}))
+    assert plan_needed(full.model_copy(update={"title": " "}))
+    assert plan_needed(full.model_copy(update={"character_sheet": "コン: "}))
+    assert plan_needed(full.model_copy(update={"character_sheet": ": a fox"}))
+    # A sheet without a name part, as the fake engine makes, has nothing to decide.
+    assert not plan_needed(full.model_copy(update={"character_sheet": "a fox named Kon"}))
+
+
+def test_make_plan_decides_only_what_a_written_synopsis_lacks(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    story = SynopsisPlanEngine()
+    book = draft_book(store)
+
+    plan = make_plan(store, make_engines(story), book)
+
+    assert story.plans == 0
+    assert story.synopsis_plans == [(WRITTEN, "", "")]
+    saved = store.get(book.id)
+    assert saved is not None
+    # The synopsis stays in kanji as written; what the model decided is made kana.
+    assert saved.synopsis == WRITTEN
+    assert saved.title == "もりの はな"
+    assert saved.character_sheet == "こまる: a small orange fox, with a red hat"
+    assert plan.reference_prompt == prompts.reference_prompt(saved.character_sheet)
+
+
+def test_make_plan_keeps_a_given_title_name_and_look(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    story = SynopsisPlanEngine()
+    book = draft_book(store, title="森の花", sheet="小丸: a white cat")
+
+    make_plan(store, make_engines(story), book)
+
+    assert story.synopsis_plans == []
+    saved = store.get(book.id)
+    assert saved is not None
+    assert (saved.title, saved.character_sheet) == ("森の花", "小丸: a white cat")
+
+
+def test_make_plan_asks_only_the_missing_name(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    story = SynopsisPlanEngine()
+    book = draft_book(store, title="森の花", sheet=": a white cat")
+
+    make_plan(store, make_engines(story), book)
+
+    assert story.synopsis_plans == [(WRITTEN, "森の花", "")]
+    saved = store.get(book.id)
+    assert saved is not None
+    assert (saved.title, saved.character_sheet) == ("森の花", "こまる: a white cat")
+
+
+def test_make_plan_without_a_synopsis_plans_the_whole_book(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    story = SynopsisPlanEngine()
+    book = draft_book(store, synopsis="")
+
+    make_plan(store, make_engines(story), book)
+
+    assert (story.plans, story.synopsis_plans) == (1, [])
+
+
+def test_generate_book_keeps_a_written_synopsis(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    story = SynopsisPlanEngine()
+    book = draft_book(store, title="森の花", sheet="小丸: a white cat")
+
+    generate_book(book.id, store=store, engines=make_engines(story))
+
+    saved = store.get(book.id)
+    assert saved is not None
+    assert (saved.title, saved.character_sheet, saved.synopsis) == (
+        "森の花",
+        "小丸: a white cat",
+        WRITTEN,
+    )
+    assert (story.plans, story.synopsis_plans) == (0, [])
+    assert [p.status for p in saved.pages] == ["done"] * 3
+    assert story.books[0].synopsis == WRITTEN
+
+
+def test_resume_a_draft_stopped_at_plan_keeps_its_synopsis(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    story = SynopsisPlanEngine()
+    book = draft_book(store)
+    for index in range(1, 4):
+        store.save_page(book.id, Page(index=index, status="canceled", failed_stage="plan"))
+
+    resume_book(book.id, store=store, engines=make_engines(story))
+
+    saved = store.get(book.id)
+    assert saved is not None
+    assert saved.synopsis == WRITTEN
+    assert story.plans == 0
+    assert len(story.synopsis_plans) == 1
+
+
+def test_plan_draft_makes_the_plan_and_reports_only_plan(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    story = SynopsisPlanEngine()
+    book = draft_book(store, title="まえの だいめい")
+    events: list[ProgressEvent] = []
+
+    plan_draft(book.id, store=store, engines=make_engines(story), on_event=events.append)
+
+    saved = store.get(book.id)
+    assert saved is not None
+    assert story.plans == 1
+    assert saved.title == "コンと どんぐり"
+    assert len(synopsis_lines(saved.synopsis)) == 3
+    assert saved.draft and saved.pages == []
+    assert {e.stage for e in events[:-1]} == {"plan"}
+    assert (events[-1].stage, events[-1].overall_percent) == ("done", 100)
+
+
+def test_plan_draft_stopped_keeps_the_book(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = draft_book(store, title="まえの だいめい")
+    stop = threading.Event()
+    story = StoppingPlanEngine(stop)
+    events: list[ProgressEvent] = []
+
+    with pytest.raises(Canceled):
+        plan_draft(
+            book.id, store=store, engines=make_engines(story), on_event=events.append, stop=stop
+        )
+
+    saved = store.get(book.id)
+    assert saved is not None
+    assert (saved.title, saved.synopsis) == ("まえの だいめい", WRITTEN)
+    assert events[-1].stage == "canceled"
+
+
+def test_plan_draft_of_a_book_that_is_not_a_draft_raises(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book_id = new_book(store, 3)
+    with pytest.raises(ValueError, match="not a draft"):
+        plan_draft(book_id, store=store, engines=make_engines())
+
+
+def test_stage_shares_of_plan_alone() -> None:
+    assert stage_shares(["plan"]) == {"plan": Fraction(100)}
