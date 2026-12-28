@@ -8,6 +8,9 @@ from pathlib import Path
 from ehon.models.base import BookPlan, PageDraft, ProgressFn
 from ehon.schemas import IMAGE_SIZES, AgeRange, ArtStyle, Aspect, Book
 
+FAKE_TITLE = "コンと どんぐり"
+FAKE_NAME = "コン"
+FAKE_LOOK = "a small orange fox with a green scarf"
 FAKE_PAGE_TEXT = "コンは もりで どんぐりを みつけました。"
 FAKE_SYNOPSIS_LINE = "コンは もりで どんぐりを みつけた。"
 FAKE_IMAGE_COLOR = (240, 228, 200)
@@ -61,10 +64,27 @@ class FakeStoryEngine:
         if on_progress is not None:
             on_progress(1, 1)
         return BookPlan(
-            title="コンと どんぐり",
-            character_sheet="a small orange fox named Kon with a green scarf",
+            title=FAKE_TITLE,
+            character_sheet=f"{FAKE_NAME}: {FAKE_LOOK}",
             synopsis="\n".join(f"{i}. {FAKE_SYNOPSIS_LINE}" for i in range(1, page_count + 1)),
-            reference_prompt="a small orange fox with a green scarf, standing, full body",
+            reference_prompt=f"{FAKE_LOOK}, standing, full body",
+        )
+
+    def plan_from_synopsis(
+        self,
+        synopsis: str,
+        age_range: AgeRange,
+        title: str,
+        name: str,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        if on_progress is not None:
+            on_progress(1, 1)
+        return BookPlan(
+            title=title or FAKE_TITLE,
+            character_sheet=f"{name or FAKE_NAME}: {FAKE_LOOK}",
+            synopsis=synopsis,
+            reference_prompt=f"{FAKE_LOOK}, standing, full body",
         )
 
     def write_page(self, book: Book, page_index: int, on_progress: ProgressFn | None) -> PageDraft:

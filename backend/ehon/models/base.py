@@ -44,6 +44,22 @@ class StoryEngine(Protocol):
         """
         ...
 
+    def plan_from_synopsis(
+        self,
+        synopsis: str,
+        age_range: AgeRange,
+        title: str,
+        name: str,
+        on_progress: ProgressFn | None = None,
+    ) -> BookPlan:
+        """Decide the title and the main character of a book whose synopsis is given.
+
+        ``synopsis`` is one "N. ..." line per page and is returned as it is. A
+        ``title`` or ``name`` that is not empty is used as it is. An exception
+        raised by ``on_progress`` is not caught: it stops the plan.
+        """
+        ...
+
     def write_page(
         self, book: Book, page_index: int, on_progress: ProgressFn | None
     ) -> PageDraft: ...

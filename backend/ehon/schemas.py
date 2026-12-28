@@ -60,11 +60,14 @@ class Book(BaseModel):
     character_sheet: str = ""
     synopsis: str = ""
     reference_image: str | None = None
+    # True while the synopsis is checked before the pages are made. A book saved
+    # before it was added is not.
+    draft: bool = False
     created_at: datetime = Field(default_factory=_now)
     pages: list[Page] = Field(default_factory=list)
 
 
-BookStatus = Literal["making", "done", "failed", "canceled"]
+BookStatus = Literal["draft", "making", "done", "failed", "canceled"]
 
 
 class BookSummary(BaseModel):
@@ -87,7 +90,9 @@ class BookSummary(BaseModel):
         cover = (first.image_with_text or first.image) if first is not None else None
         statuses = {page.status for page in book.pages}
         status: BookStatus
-        if not statuses or statuses & {"pending", "running"}:
+        if book.draft and not book.pages:
+            status = "draft"
+        elif not statuses or statuses & {"pending", "running"}:
             status = "making"
         elif "canceled" in statuses:
             status = "canceled"

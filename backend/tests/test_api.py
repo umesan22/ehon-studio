@@ -178,7 +178,7 @@ def test_regenerated_picture_of_portrait_book_stays_tall(
 def test_get_book(client: TestClient) -> None:
     first = create_book(client)
     create_book(client, request_text="雨の日の話")
-    assert client.get(f"/books/{first['id']}").json() == first
+    assert client.get(f"/books/{first['id']}").json() == {**first, "plan_job_id": None}
 
 
 SUMMARY_KEYS = {
@@ -550,7 +550,7 @@ def test_edit_book_changes_only_the_title(client: TestClient, data_dir: Path) ->
     saved_after = json.loads(after.pop("book.json"))
     assert saved_after == {**saved_before, "title": "あめの ひの きつね"}
     assert after == before
-    assert client.get(f"/books/{book['id']}").json() == body
+    assert client.get(f"/books/{book['id']}").json() == {**body, "plan_job_id": None}
 
 
 def test_edit_book_strips_the_title(client: TestClient, data_dir: Path) -> None:
@@ -1212,3 +1212,253 @@ def test_cancel_a_download_is_409(client: TestClient) -> None:
 
 def test_cancel_unknown_job_is_404(client: TestClient) -> None:
     assert client.post("/jobs/nope/cancel").status_code == 404
+
+
+# Drafts: the synopsis is checked before the pages are made
+
+
+def create_draft(client: TestClient, **body: object) -> dict[str, Any]:
+    return create_book(client, draft=True, page_count=3, **body)
+
+
+def save_plan(client: TestClient, book_id: str, **body: object) -> Any:
+    plan = {"title": "", "character_name": "", "synopsis": ["", "", ""], **body}
+    return client.put(f"/books/{book_id}/plan", json=plan)
+
+
+def test_create_a_draft_without_request_text(client: TestClient) -> None:
+    book = create_draft(client, request_text="")
+    assert (book["draft"], book["request_text"], book["pages"]) == (True, "", [])
+    assert summary_of(client, book["id"])["status"] == "draft"
+    assert create_book(client)["draft"] is False
+
+
+def test_make_the_plan_of_a_draft(client: TestClient) -> None:
+    book = create_draft(client)
+    response = client.post(f"/books/{book['id']}/plan")
+    assert response.status_code == 202
+    events = read_events(client, response.json()["job_id"])
+    assert events[-1]["stage"] == "done"
+    assert {e["stage"] for e in events[:-1]} == {"plan"}
+
+    saved = client.get(f"/books/{book['id']}").json()
+    assert saved["title"] and saved["character_sheet"]
+    assert len(saved["synopsis"].splitlines()) == 3
+    assert (saved["draft"], saved["pages"]) == (True, [])
+    assert summary_of(client, book["id"])["status"] == "draft"
+
+
+def test_get_a_draft_gives_the_job_making_its_plan(client: TestClient, data_dir: Path) -> None:
+    book = create_draft(client)
+    assert client.get(f"/books/{book['id']}").json()["plan_job_id"] is None
+    release = block_jobs(client)
+    try:
+        job_id = client.post(f"/books/{book['id']}/plan").json()["job_id"]
+        assert client.get(f"/books/{book['id']}").json()["plan_job_id"] == job_id
+        other = create_draft(client)
+        assert client.get(f"/books/{other['id']}").json()["plan_job_id"] is None
+    finally:
+        release.set()
+    assert read_events(client, job_id)[-1]["stage"] == "done"
+
+    assert client.get(f"/books/{book['id']}").json()["plan_job_id"] is None
+    saved = json.loads((data_dir / "books" / book["id"] / "book.json").read_text(encoding="utf-8"))
+    assert "plan_job_id" not in saved
+
+
+def test_the_job_of_a_plan_ends_before_its_last_event(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = client.app
+    assert isinstance(app, FastAPI)
+    state = app.state.ehon
+    assert isinstance(state, AppState)
+    seen: list[tuple[dict[str, str], bool]] = []
+
+    def fake_plan_draft(book_id: str, *, on_event: EventFn, **_: object) -> None:
+        on_event(ProgressEvent(stage="done", label="", stage_percent=100, overall_percent=100))
+        with state.page_lock:
+            seen.append((dict(state.plan_jobs), bool(state.page_jobs)))
+
+    monkeypatch.setattr("ehon.api.routes_books.plan_draft", fake_plan_draft)
+    book = create_draft(client)
+    job_id = client.post(f"/books/{book['id']}/plan").json()["job_id"]
+    assert read_events(client, job_id)[-1]["stage"] == "done"
+    assert seen == [({}, False)]
+    assert save_plan(client, book["id"]).status_code == 200
+
+
+def test_plan_of_a_draft_without_request_text_is_409(client: TestClient) -> None:
+    book = create_draft(client, request_text="")
+    response = client.post(f"/books/{book['id']}/plan")
+    assert response.status_code == 409
+    assert response.json()["detail"] == "book has no request text"
+
+
+def test_plan_of_a_book_that_is_not_a_draft_is_409(client: TestClient) -> None:
+    book = create_book(client, page_count=3)
+    assert client.post(f"/books/{book['id']}/plan").status_code == 409
+    assert save_plan(client, book["id"]).status_code == 409
+    assert client.post("/books/nope/plan").status_code == 404
+
+
+def test_save_the_plan_of_a_draft_as_it_is_typed(client: TestClient) -> None:
+    book = create_draft(client, age_range="0-2")
+    response = save_plan(
+        client,
+        book["id"],
+        title=" 森の花 ",
+        character_name="小丸",
+        synopsis=["小丸が森に入る。", "", " 家に帰った。 "],
+    )
+    assert response.status_code == 200
+    saved = client.get(f"/books/{book['id']}").json()
+    assert saved["title"] == "森の花"
+    assert saved["character_sheet"] == "小丸: "
+    assert saved["synopsis"] == "1. 小丸が森に入る。\n2. \n3. 家に帰った。"
+
+
+def test_save_the_name_keeps_the_look_of_a_made_plan(client: TestClient) -> None:
+    book = create_draft(client)
+    job = client.post(f"/books/{book['id']}/plan").json()
+    read_events(client, job["job_id"])
+    look = client.get(f"/books/{book['id']}").json()["character_sheet"].split(": ", 1)[1]
+
+    save_plan(client, book["id"], character_name="ポン", synopsis=["a", "b", "c"])
+
+    assert client.get(f"/books/{book['id']}").json()["character_sheet"] == f"ポン: {look}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"synopsis": ["", ""]},
+        {"synopsis": ["", "", "", ""]},
+        {"synopsis": ["あ" * 101, "", ""]},
+        {"title": "あ" * 41},
+        {"character_name": "あ" * 21},
+        {"synopsis": ["a\nb", "c", "d"]},
+        {"synopsis": ["a\rb", "c", "d"]},
+        {"title": "a\nb"},
+        {"character_name": "a\nb"},
+        {"character_name": "A: B"},
+    ],
+)
+def test_save_a_wrong_plan_is_422(client: TestClient, body: dict[str, Any]) -> None:
+    book = create_draft(client)
+    assert save_plan(client, book["id"], **body).status_code == 422
+
+
+def test_save_a_name_with_a_full_width_colon(client: TestClient) -> None:
+    book = create_draft(client)
+    assert save_plan(client, book["id"], character_name="A：B").status_code == 200
+    assert client.get(f"/books/{book['id']}").json()["character_sheet"] == "A：B: "
+
+
+def test_generate_a_made_and_saved_plan_runs_no_plan_model(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = create_draft(client)
+    read_events(client, client.post(f"/books/{book['id']}/plan").json()["job_id"])
+    made = client.get(f"/books/{book['id']}").json()
+    name = made["character_sheet"].split(": ", 1)[0]
+    lines = [re.sub(r"^\d+\.\s?", "", line) for line in made["synopsis"].split("\n")]
+
+    app = client.app
+    assert isinstance(app, FastAPI)
+    state = app.state.ehon
+    assert isinstance(state, AppState)
+    calls: list[str] = []
+    for method in ("plan_book", "plan_from_synopsis"):
+
+        def record(*args: object, _method: str = method, **kwargs: object) -> None:
+            calls.append(_method)
+            raise AssertionError(f"{_method} must not run")
+
+        monkeypatch.setattr(state.engines.story, method, record)
+
+    saved = save_plan(client, book["id"], title=made["title"], character_name=name, synopsis=lines)
+    assert saved.status_code == 200
+    make_pages(client, book["id"])
+
+    done = client.get(f"/books/{book['id']}").json()
+    assert [page["status"] for page in done["pages"]] == ["done"] * 3
+    assert (done["title"], done["character_sheet"]) == (made["title"], made["character_sheet"])
+    assert calls == []
+
+
+def test_generate_a_draft_with_an_empty_line_is_409(client: TestClient) -> None:
+    book = create_draft(client)
+    save_plan(client, book["id"], synopsis=["a", "", "c"])
+    response = client.post(f"/books/{book['id']}/generate")
+    assert response.status_code == 409
+    assert response.json()["detail"] == "synopsis has an empty line"
+    assert client.post(f"/books/{create_draft(client)['id']}/generate").status_code == 409
+
+
+def test_generate_a_written_draft_keeps_the_synopsis(client: TestClient) -> None:
+    book = create_draft(client, request_text="", age_range="3-5")
+    lines = ["小丸が森に入る。", "花を見つけた。", "家に帰った。"]
+    save_plan(client, book["id"], title="森の花", synopsis=lines)
+
+    make_pages(client, book["id"])
+
+    saved = client.get(f"/books/{book['id']}").json()
+    assert saved["draft"] is False
+    assert saved["title"] == "森の花"
+    assert saved["synopsis"] == "1. 小丸が森に入る。\n2. 花を見つけた。\n3. 家に帰った。"
+    # The name the model decided is used.
+    assert saved["character_sheet"].startswith("コン: ")
+    assert [p["status"] for p in saved["pages"]] == ["done"] * 3
+    assert summary_of(client, book["id"])["status"] == "done"
+    assert client.post(f"/books/{book['id']}/plan").status_code == 409
+
+
+def test_plan_job_blocks_the_draft(client: TestClient) -> None:
+    book = create_draft(client)
+    release = block_jobs(client)
+    url = f"/books/{book['id']}"
+    try:
+        job = client.post(f"{url}/plan").json()
+        assert client.post(f"{url}/plan").status_code == 409
+        assert save_plan(client, book["id"]).status_code == 409
+        assert client.post(f"{url}/generate").status_code == 409
+        assert client.patch(url, json={"title": "あ"}).status_code == 409
+        assert client.delete(url).status_code == 409
+    finally:
+        release.set()
+    assert read_events(client, job["job_id"])[-1]["stage"] == "done"
+    assert client.delete(url).status_code == 204
+
+
+def test_cancel_the_plan_of_a_draft_keeps_it(client: TestClient) -> None:
+    book = create_draft(client)
+    save_plan(client, book["id"], title="まえの だいめい", synopsis=["a", "b", "c"])
+    release = block_jobs(client)
+    try:
+        job_id = client.post(f"/books/{book['id']}/plan").json()["job_id"]
+        assert client.post(f"/jobs/{job_id}/cancel").status_code == 202
+    finally:
+        release.set()
+    assert read_events(client, job_id)[-1]["stage"] == "canceled"
+    saved = client.get(f"/books/{book['id']}").json()
+    assert (saved["title"], saved["synopsis"]) == ("まえの だいめい", "1. a\n2. b\n3. c")
+    assert saved["plan_job_id"] is None
+    assert save_plan(client, book["id"]).status_code == 200
+
+
+def test_cancel_a_queued_draft_and_resume_keeps_the_synopsis(client: TestClient) -> None:
+    book = create_draft(client)
+    save_plan(client, book["id"], synopsis=["a", "b", "c"])
+    release = block_jobs(client)
+    try:
+        job_id = client.post(f"/books/{book['id']}/generate").json()["job_id"]
+        client.post(f"/jobs/{job_id}/cancel")
+    finally:
+        release.set()
+    read_events(client, job_id)
+    assert summary_of(client, book["id"])["status"] == "canceled"
+
+    response = client.post(f"/books/{book['id']}/resume")
+    assert read_events(client, response.json()["job_id"])[-1]["stage"] == "done"
+    assert client.get(f"/books/{book['id']}").json()["synopsis"] == "1. a\n2. b\n3. c"

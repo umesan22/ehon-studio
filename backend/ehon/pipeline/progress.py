@@ -85,9 +85,11 @@ def stage_shares(stages: Sequence[Stage]) -> dict[Stage, Fraction]:
     """Share of each stage in the whole, summing to 100.
 
     "plan" takes PLAN_SHARE. The other stages share the rest in the ratio of
-    STAGE_WEIGHTS.
+    STAGE_WEIGHTS. "plan" alone, as when only the synopsis is made, takes 100.
     """
     planned = PLAN_STAGE in stages
+    if planned and all(stage == PLAN_STAGE for stage in stages):
+        return {PLAN_STAGE: Fraction(100)}
     rest = Fraction(100 - PLAN_SHARE if planned else 100)
     total = sum(STAGE_WEIGHTS[stage] for stage in stages if stage != PLAN_STAGE)
     if total == 0:
