@@ -1696,3 +1696,40 @@ def test_regenerate_image_prompt_keeps_the_text(client: TestClient) -> None:
     page = client.get(url).json()["pages"][0]
     assert page["text"] == "コンは かわへ いきました。"
     assert page["image_prompt"] == FAKE_SCENE_PROMPT
+
+
+def test_regenerate_all_after_the_synopsis_line_is_saved_uses_the_new_line(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = create_book(client, page_count=3)
+    make_pages(client, book["id"])
+    url = f"/books/{book['id']}"
+    app = client.app
+    assert isinstance(app, FastAPI)
+    story = app.state.ehon.engines.story
+    synopses: list[str] = []
+    write_page = story.write_page
+
+    def recording_write_page(book: Book, page_index: int, on_progress: object) -> object:
+        synopses.append(book.synopsis)
+        return write_page(book, page_index, on_progress)
+
+    monkeypatch.setattr(story, "write_page", recording_write_page)
+    assert (
+        client.put(f"{url}/synopsis/2", json={"line": "コンが かわで さかなに あう。"}).status_code
+        == 200
+    )
+
+    job = client.post(f"{url}/pages/2/regenerate", json={"target": "all"}).json()
+    events = read_events(client, job["job_id"])
+
+    assert events[-1]["stage"] == "done"
+    assert {e["stage"] for e in events} - {"loading", "done"} == {
+        "story",
+        "reading",
+        "image",
+        "textlayer",
+        "tts",
+    }
+    assert len(synopses) == 1
+    assert synopses[0].split("\n")[1] == "2. コンが かわで さかなに あう。"

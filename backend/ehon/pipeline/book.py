@@ -359,7 +359,7 @@ def _make_pages(
     drawn before the first picture when the book has none.
     """
     # pipeline/page.py imports this module for the plan of a page made by itself.
-    from ehon.pipeline.page import Canceled, PageRun, StageError, attempt_stage
+    from ehon.pipeline.page import Canceled, PageRun, StageError, attempt_stage, stopped_stage
 
     stages = tuple(s for s in STAGE_ORDER if any(s in st for st in page_stages.values()))
     tracker = ProgressTracker(
@@ -388,7 +388,12 @@ def _make_pages(
                 run.page.status = "done"
                 run.save()
             else:
-                run.cancel(PLAN_STAGE if stage == PLAN_STAGE else stages_left[0])
+                # A page that writes its image prompt again keeps "scene" when stopped in the plan.
+                run.cancel(
+                    stopped_stage(stage, tuple(stages_left))
+                    if stage == PLAN_STAGE
+                    else stages_left[0]
+                )
         tracker.canceled(stage)
 
     reference_prompt = (

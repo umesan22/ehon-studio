@@ -1053,6 +1053,65 @@ def test_a_picture_fitted_to_the_text_stopped_in_the_plan_writes_its_image_promp
     assert page.image_prompt == FAKE_SCENE_PROMPT
 
 
+def test_a_picture_fitted_to_the_text_stopped_in_the_plan_twice_still_writes_its_image_prompt(
+    tmp_path: Path,
+) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    store.save_page(book.id, Page(index=1, text="いぬが いました。", image_prompt="a dog"))
+    stop = threading.Event()
+    with pytest.raises(Canceled):
+        regenerate_page(
+            book.id,
+            1,
+            "image_prompt",
+            store=store,
+            engines=make_engines(StoppingPlanEngine(stop)),
+            stop=stop,
+        )
+    # Stopped in the plan again, while it goes on.
+    stop_again = threading.Event()
+    with pytest.raises(Canceled):
+        resume_book(
+            book.id,
+            store=store,
+            engines=make_engines(StoppingPlanEngine(stop_again)),
+            stop=stop_again,
+        )
+    stopped = store.get(book.id)
+    assert stopped is not None
+    assert (stopped.pages[0].status, stopped.pages[0].failed_stage) == ("canceled", "scene")
+
+    resume_book(book.id, store=store, engines=make_engines(RecordingStoryEngine()))
+
+    saved = store.get(book.id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert (page.status, page.text) == ("done", "いぬが いました。")
+    assert page.image_prompt == FAKE_SCENE_PROMPT
+
+
+def test_a_page_stopped_in_the_plan_while_it_goes_on_keeps_the_plan(tmp_path: Path) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    store.save_page(
+        book.id,
+        Page(
+            index=1,
+            text="いぬが いました。",
+            image_prompt="a dog",
+            status="canceled",
+            failed_stage="image",
+        ),
+    )
+    stop = threading.Event()
+    with pytest.raises(Canceled):
+        resume_book(book.id, store=store, engines=make_engines(StoppingPlanEngine(stop)), stop=stop)
+    saved = store.get(book.id)
+    assert saved is not None
+    assert (saved.pages[0].status, saved.pages[0].failed_stage) == ("canceled", "plan")
+
+
 class StoppingPlanEngine(RecordingStoryEngine):
     """Sets ``stop`` at the first progress report of the plan, then reports more."""
 

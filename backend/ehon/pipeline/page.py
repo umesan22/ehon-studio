@@ -188,7 +188,7 @@ class PageRun:
                 self.tracker.failed(error.stage, str(error.__cause__))
                 raise
             except Canceled as canceled:
-                self.cancel(_stopped_stage(canceled.stage, stages))
+                self.cancel(stopped_stage(canceled.stage, stages))
                 self.tracker.canceled(canceled.stage)
                 raise
         self.page.status = "done"
@@ -197,14 +197,15 @@ class PageRun:
         return self.page
 
 
-def _stopped_stage(stage: Stage, stages: tuple[Stage, ...]) -> Stage:
+def stopped_stage(stage: Stage, stages: tuple[Stage, ...]) -> Stage:
     """The stage a page stopped at ``stage`` of ``stages`` is saved with.
 
     A picture made again to fit the text and stopped in the plan is saved as stopped
     at "scene": resume_stages takes a page stopped at "plan" with a text and an image
     prompt for one whose picture is made again with its image prompt, so it would
     skip the image prompt and draw the old one. The plan is made again either way
-    when the book needs one (resume_book).
+    when the book needs one (resume_book). Used for the pages stopped together too
+    (pipeline/book.py), with the stages each had left.
     """
     if stage == PLAN_STAGE and SCENE_STAGE in stages:
         return SCENE_STAGE
