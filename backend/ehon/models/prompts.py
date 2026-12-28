@@ -1,6 +1,7 @@
 """Instructions given to the story LLM."""
 
 import json
+import re
 from collections.abc import Sequence
 
 from ehon.models.age_rules import AGE_RULES
@@ -156,6 +157,44 @@ def page_user_prompt(book: Book, page_index: int) -> str:
 これまでのページの本文:
 {story_so_far}
 書くページ: {page}"""
+
+
+def scene_system_prompt() -> str:
+    """System instruction for writing only the image prompt of a page whose text is given."""
+    return f"""あなたは子ども向けの絵本の挿絵を考えます。
+指示された絵本の1ページ分の挿絵の指示文を作ります。
+
+出力は次の形の JSON だけにします。説明や前置き、コードブロックの記号は書きません。
+{{"image_prompt": "挿絵のための英語の指示文"}}
+
+挿絵の指示文（image_prompt）の決まり:
+- そのページの本文に書かれた場面を描く。本文にないことは足さない。
+{_IMAGE_RULES}"""
+
+
+def _synopsis_line(synopsis: str, page_index: int) -> str:
+    """Line ``page_index`` of a synopsis of "N. ..." lines, without its page number."""
+    lines = synopsis.split("\n") if synopsis else []
+    if not 1 <= page_index <= len(lines):
+        return ""
+    return re.sub(r"^\d+\.\s?", "", lines[page_index - 1]).strip()
+
+
+def scene_user_prompt(book: Book, page_index: int) -> str:
+    """User message for writing the image prompt of page ``page_index`` of ``book``.
+
+    The page must be in ``book.pages``: its text is what the picture shows.
+    """
+    rule = AGE_RULES[book.age_range]
+    character = book.character_sheet or "なし（自由に決めてよい）"
+    page = next(p for p in book.pages if p.index == page_index)
+    line = _synopsis_line(book.synopsis, page_index) or "なし"
+    return f"""テーマ: {book.request_text}
+対象年齢: {rule.label}
+主人公: {character}
+このページのあらすじ: {line}
+このページの本文: {page.text}
+描くページ: {page_index}ページ目"""
 
 
 def _character_rules(age_range: AgeRange, written: str) -> list[str]:

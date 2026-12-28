@@ -22,7 +22,7 @@ from ehon.models.story_local import (
 )
 from ehon.reading import kana as reading_kana
 from ehon.reading.llm_resolver import LLMResolver
-from ehon.schemas import AgeRange, Book
+from ehon.schemas import AgeRange, Book, Page
 
 SUFFIX = (
     "anatomically correct body, correct number of legs, "
@@ -951,3 +951,59 @@ def test_story_command_prints_plan_and_page(
     assert result["plan"]["title"]
     assert result["page"]["text"]
     assert result["page"]["image_prompt"]
+
+
+def scene_book(age_range: str = "3-5") -> Book:
+    book = make_book(age_range)
+    book.synopsis = "1. コンが もりで どんぐりを みつける。\n2. コンが かわで さかなに あう。"
+    book.page_count = 2
+    book.pages = [
+        Page(index=1, text="コンは どんぐりを ひろいました。"),
+        Page(index=2, text="コンは かわで さかなと はなしました。"),
+    ]
+    return book
+
+
+def test_write_image_prompt_gives_the_synopsis_line_and_the_text() -> None:
+    output = json.dumps({"image_prompt": "A small fox talks to a fish by a river"})
+    engine, llm = make_engine([output])
+    progress: list[tuple[int, int]] = []
+
+    image_prompt = engine.write_image_prompt(
+        scene_book(), 2, lambda done, total: progress.append((done, total))
+    )
+
+    assert image_prompt == f"A small fox talks to a fish by a river, {SUFFIX}"
+    assert len(llm.calls) == 1
+    assert llm.calls[0].system == prompts.scene_system_prompt()
+    prompt = llm.calls[0].prompt
+    assert "このページのあらすじ: コンが かわで さかなに あう。" in prompt
+    assert "このページの本文: コンは かわで さかなと はなしました。" in prompt
+    assert "どんぐり" not in prompt
+    assert "a big green scarf" in prompt
+    assert progress[-1] == (PAGE_EXTRA_OUTPUT_CHARS, PAGE_EXTRA_OUTPUT_CHARS)
+
+
+def test_write_image_prompt_retries_once_after_invalid_json() -> None:
+    output = json.dumps({"image_prompt": "A small fox by a river"})
+    engine, llm = make_engine(['{"text": "コン"}', output])
+
+    image_prompt = engine.write_image_prompt(scene_book(), 2, None)
+
+    assert image_prompt == f"A small fox by a river, {SUFFIX}"
+    assert len(llm.calls) == 2
+    assert "JSON の形が正しくない" in llm.calls[1].prompt
+
+
+def test_write_image_prompt_fails_after_two_unusable_outputs() -> None:
+    engine, _ = make_engine(["no json", "still no json"])
+
+    with pytest.raises(StoryError):
+        engine.write_image_prompt(scene_book(), 2, None)
+
+
+def test_scene_user_prompt_without_a_synopsis_line() -> None:
+    book = scene_book()
+    book.synopsis = ""
+
+    assert "このページのあらすじ: なし" in prompts.scene_user_prompt(book, 1)

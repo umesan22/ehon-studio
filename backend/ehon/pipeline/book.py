@@ -17,7 +17,15 @@ import threading
 from ehon.models import prompts
 from ehon.models.base import BookPlan, ProgressFn
 from ehon.models.factory import Engines
-from ehon.pipeline.progress import PLAN_STAGE, STAGES, EventFn, ProgressTracker, Stage
+from ehon.pipeline.progress import (
+    PLAN_STAGE,
+    SCENE_STAGE,
+    STAGE_ORDER,
+    STAGES,
+    EventFn,
+    ProgressTracker,
+    Stage,
+)
 from ehon.reading.kana import kana_lines, kana_text
 from ehon.schemas import AgeRange, Book, Page
 from ehon.storage.books import REFERENCE_IMAGE, BookStore
@@ -278,12 +286,16 @@ def resume_stages(page: Page) -> tuple[Stage, ...]:
     text and an image prompt already, as a page whose picture was being made
     again: its text, maybe edited, is kept. The audio is left out of a page
     without narration, unless the page was stopped while its audio was made.
+    A page stopped at "scene" writes its image prompt again before its picture.
     """
     stopped = page.failed_stage
     if stopped == PLAN_STAGE and page.text.strip() and page.image_prompt.strip():
         stopped = "image"
-    first = STAGES.index(stopped) if stopped in STAGES else 0
-    stages = STAGES[first:]
+    if stopped == SCENE_STAGE:
+        stages: tuple[Stage, ...] = (SCENE_STAGE, *STAGES[STAGES.index("image") :])
+    else:
+        first = STAGES.index(stopped) if stopped in STAGES else 0
+        stages = STAGES[first:]
     if not page.narration and stopped != "tts":
         stages = tuple(s for s in stages if s != "tts")
     return stages
@@ -349,7 +361,7 @@ def _make_pages(
     # pipeline/page.py imports this module for the plan of a page made by itself.
     from ehon.pipeline.page import Canceled, PageRun, StageError, attempt_stage
 
-    stages = tuple(s for s in STAGES if any(s in st for st in page_stages.values()))
+    stages = tuple(s for s in STAGE_ORDER if any(s in st for st in page_stages.values()))
     tracker = ProgressTracker(
         (PLAN_STAGE, *stages) if plan_first else stages, on_event, pages=book.page_count
     )

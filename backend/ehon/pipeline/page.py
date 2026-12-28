@@ -24,7 +24,14 @@ from ehon.config import Settings
 from ehon.models.age_rules import AGE_RULES, count_chars
 from ehon.models.factory import Engines, get_engines
 from ehon.pipeline.book import needs_plan, plan_book
-from ehon.pipeline.progress import PLAN_STAGE, STAGES, EventFn, ProgressTracker, Stage
+from ehon.pipeline.progress import (
+    PLAN_STAGE,
+    SCENE_STAGE,
+    STAGES,
+    EventFn,
+    ProgressTracker,
+    Stage,
+)
 from ehon.reading.kana import HIRAGANA_AGES, KANA_AGES, has_kanji, space_words, to_kana
 from ehon.reading.pipeline import generate_reading
 from ehon.schemas import Book, Page
@@ -33,19 +40,21 @@ from ehon.textlayer.render import render_text_layer
 
 logger = logging.getLogger(__name__)
 
-RegenerateTarget = Literal["image", "text", "audio", "all"]
+RegenerateTarget = Literal["image", "image_prompt", "text", "audio", "all"]
 
 # One try and one retry.
 MAX_ATTEMPTS = 2
 REGENERATE_STAGES: dict[RegenerateTarget, tuple[Stage, ...]] = {
     "image": ("image", "textlayer"),
+    # The image prompt is written again from the synopsis line and the text, which stays.
+    "image_prompt": (SCENE_STAGE, "image", "textlayer"),
     "text": ("textlayer",),
     "audio": ("tts",),
     "all": STAGES,
 }
 # Stages whose engine loads a model, shown as "loading" until it reports progress.
 # "plan" loads models too, but keeps its own label for the whole stage.
-_MODEL_STAGES: frozenset[Stage] = frozenset({"story", "image", "tts"})
+_MODEL_STAGES: frozenset[Stage] = frozenset({"story", SCENE_STAGE, "image", "tts"})
 
 
 class StageError(RuntimeError):
@@ -179,13 +188,27 @@ class PageRun:
                 self.tracker.failed(error.stage, str(error.__cause__))
                 raise
             except Canceled as canceled:
-                self.cancel(canceled.stage)
+                self.cancel(_stopped_stage(canceled.stage, stages))
                 self.tracker.canceled(canceled.stage)
                 raise
         self.page.status = "done"
         self.save()
         self.tracker.done()
         return self.page
+
+
+def _stopped_stage(stage: Stage, stages: tuple[Stage, ...]) -> Stage:
+    """The stage a page stopped at ``stage`` of ``stages`` is saved with.
+
+    A picture made again to fit the text and stopped in the plan is saved as stopped
+    at "scene": resume_stages takes a page stopped at "plan" with a text and an image
+    prompt for one whose picture is made again with its image prompt, so it would
+    skip the image prompt and draw the old one. The plan is made again either way
+    when the book needs one (resume_book).
+    """
+    if stage == PLAN_STAGE and SCENE_STAGE in stages:
+        return SCENE_STAGE
+    return stage
 
 
 def _plan(run: PageRun, on_progress: Progress) -> None:
@@ -198,6 +221,13 @@ def _story(run: PageRun, on_progress: Progress) -> None:
     draft = run.engines.story.write_page(book, run.page.index, on_progress)
     run.page.text = draft.text
     run.page.image_prompt = draft.image_prompt
+
+
+def _scene(run: PageRun, on_progress: Progress) -> None:
+    """Write the image prompt of the page again from its synopsis line and its text."""
+    earlier = [p for p in run.book.pages if p.index < run.page.index]
+    book = run.book.model_copy(update={"pages": [*earlier, run.page]})
+    run.page.image_prompt = run.engines.story.write_image_prompt(book, run.page.index, on_progress)
 
 
 KANJI_LEFT_WARNING = "かなにできない漢字が本文に残っています。本文を書き直してください。"
@@ -286,6 +316,7 @@ _STAGE_FUNCTIONS: dict[Stage, Callable[[PageRun, Progress], None]] = {
     "plan": _plan,
     "story": _story,
     "reading": _reading,
+    SCENE_STAGE: _scene,
     "image": _image,
     "textlayer": _textlayer,
     "tts": _tts,
@@ -372,9 +403,11 @@ def regenerate_page(
 ) -> Page:
     """Make part of a saved page again.
 
-    ``image`` makes the picture and the text layer, ``text`` only the text
-    layer, ``audio`` only the audio and ``all`` every stage. Files of the other
-    stages are left as they are. Raises StageError when a stage fails twice.
+    ``image`` makes the picture and the text layer, ``image_prompt`` the image
+    prompt (from the synopsis line and the text, which stays), the picture and
+    the text layer, ``text`` only the text layer, ``audio`` only the audio and
+    ``all`` every stage. Files of the other stages are left as they are.
+    Raises StageError when a stage fails twice.
 
     ``audio`` also adds audio to a page without narration: when the audio is
     made, the page's ``narration`` becomes true; when it fails, it stays false.

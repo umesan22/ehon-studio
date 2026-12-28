@@ -13,7 +13,7 @@ from ehon.config import Settings
 from ehon.models import prompts
 from ehon.models.base import BookPlan, PageDraft, ProgressFn
 from ehon.models.factory import Engines
-from ehon.models.fakes import FakeImageEngine, FakeStoryEngine, FakeTTSEngine
+from ehon.models.fakes import FAKE_SCENE_PROMPT, FakeImageEngine, FakeStoryEngine, FakeTTSEngine
 from ehon.pipeline.book import (
     PLAN_UNITS,
     REFERENCE_UNITS,
@@ -975,6 +975,9 @@ def test_a_stage_that_fails_because_it_was_stopped_is_not_tried_again(tmp_path: 
             ("story", "reading", "image", "textlayer", "tts"),
         ),
         (True, "plan", "", "a fox", ("story", "reading", "image", "textlayer", "tts")),
+        # A picture made again to fit the text writes its image prompt first.
+        (True, "scene", "きつねが いました。", "a fox", ("scene", "image", "textlayer", "tts")),
+        (False, "scene", "きつねが いました。", "a fox", ("scene", "image", "textlayer")),
     ],
 )
 def test_resume_stages(
@@ -1015,6 +1018,39 @@ def test_a_picture_stopped_in_the_plan_goes_on_without_writing_the_text_again(
     saved = store.get(book.id)
     assert saved is not None
     assert (saved.pages[0].status, saved.pages[0].text) == ("done", "いぬが いました。")
+
+
+def test_a_picture_fitted_to_the_text_stopped_in_the_plan_writes_its_image_prompt(
+    tmp_path: Path,
+) -> None:
+    store = BookStore(tmp_path)
+    book = store.create("キツネの えほん")
+    store.save_page(book.id, Page(index=1, text="いぬが いました。", image_prompt="a dog"))
+    stop = threading.Event()
+    with pytest.raises(Canceled):
+        regenerate_page(
+            book.id,
+            1,
+            "image_prompt",
+            store=store,
+            engines=make_engines(StoppingPlanEngine(stop)),
+            stop=stop,
+        )
+    stopped = store.get(book.id)
+    assert stopped is not None
+    assert (stopped.pages[0].status, stopped.pages[0].failed_stage) == ("canceled", "scene")
+    assert stopped.pages[0].image_prompt == "a dog"
+    log = CallLog()
+
+    resume_book(book.id, store=store, engines=logged_engines(log))
+
+    assert log.calls == ["plan", "image reference.png", "image page_001.png", "tts page_001.wav"]
+    saved = store.get(book.id)
+    assert saved is not None
+    page = saved.pages[0]
+    assert (page.status, page.text) == ("done", "いぬが いました。")
+    # Written by the "scene" stage, not the image prompt from before.
+    assert page.image_prompt == FAKE_SCENE_PROMPT
 
 
 class StoppingPlanEngine(RecordingStoryEngine):

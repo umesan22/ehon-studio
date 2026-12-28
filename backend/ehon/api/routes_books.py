@@ -91,6 +91,12 @@ class SavePlanRequest(BaseModel):
     synopsis: list[Annotated[str, _Stripped, StringConstraints(max_length=100), _OneLine]]
 
 
+class SaveSynopsisLineRequest(BaseModel):
+    """One synopsis line of a book whose pages are made, as it is typed."""
+
+    line: Annotated[str, _Stripped, StringConstraints(min_length=1, max_length=100), _OneLine]
+
+
 class EditBookRequest(BaseModel):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 
@@ -374,6 +380,35 @@ def resume(book_id: str, state: State) -> JobResponse:
             end()
 
     return JobResponse(job_id=state.jobs.submit(job, stop=stop, on_skip=end))
+
+
+@router.put("/books/{book_id}/synopsis/{index}")
+def save_synopsis_line(
+    book_id: str, index: int, body: SaveSynopsisLineRequest, state: State
+) -> Book:
+    """Change line ``index`` of the synopsis. Nothing else of the book or its pages changes.
+
+    The line is saved as it is given, without making it kana, and no page is made
+    again. A synopsis with fewer lines than the pages gets empty lines first. 404
+    for an index that is not a page of the book. 409 for a draft (PUT /plan
+    changes its synopsis) and while a job of one of its pages is left: the job
+    would save its own copy of book.json over it. page_lock is held until
+    book.json is written, so no job is submitted in between.
+    """
+    with state.page_lock:
+        book = _book(state, book_id)
+        if not 1 <= index <= book.page_count:
+            raise HTTPException(status_code=404, detail="page not found")
+        if book.draft:
+            raise HTTPException(status_code=409, detail="book is a draft")
+        if any(key[0] == book_id for key in state.page_jobs):
+            raise HTTPException(status_code=409, detail="book is being generated")
+        lines = synopsis_lines(book.synopsis)
+        lines += [""] * (book.page_count - len(lines))
+        lines[index - 1] = body.line
+        book.synopsis = join_synopsis(lines)
+        state.store.save_book(book)
+    return book
 
 
 @router.patch("/books/{book_id}/pages/{index}")

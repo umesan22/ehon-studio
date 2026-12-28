@@ -17,12 +17,13 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-Stage = Literal["plan", "story", "reading", "image", "textlayer", "tts"]
+Stage = Literal["plan", "story", "reading", "scene", "image", "textlayer", "tts"]
 # "download" is sent only by model download jobs, never by a page.
 EventStage = Literal[
     "plan",
     "story",
     "reading",
+    "scene",
     "image",
     "textlayer",
     "tts",
@@ -36,10 +37,16 @@ EventStage = Literal[
 # The stages of every page. "plan" comes before them only when the book is not planned yet.
 STAGES: tuple[Stage, ...] = ("story", "reading", "image", "textlayer", "tts")
 PLAN_STAGE: Stage = "plan"
+# "scene" writes only the image prompt of a page, from its synopsis line and its text.
+# It is not one of STAGES: it runs only when a picture is made again to fit the text.
+SCENE_STAGE: Stage = "scene"
+# The order of every stage but "plan", for pages that do not all run the same stages.
+STAGE_ORDER: tuple[Stage, ...] = ("story", "reading", SCENE_STAGE, "image", "textlayer", "tts")
 PLAN_SHARE = 15
 STAGE_WEIGHTS: dict[Stage, int] = {
     "story": 10,
     "reading": 5,
+    "scene": 10,
     "image": 55,
     "textlayer": 5,
     "tts": 25,
@@ -48,6 +55,7 @@ STAGE_LABELS: dict[Stage, str] = {
     "plan": "主人公を考えています",
     "story": "おはなしを考えています",
     "reading": "読み方を確認しています",
+    "scene": "絵の場面を考えています",
     "image": "絵を描いています",
     "textlayer": "文字を入れています",
     "tts": "読み上げを録音しています",
@@ -56,6 +64,7 @@ STAGE_LABELS: dict[Stage, str] = {
 # "plan" has none: it is shown with its own label while its models load.
 LOADING_LABELS: dict[Stage, str] = {
     "story": "おはなしのモデルを準備しています",
+    "scene": "おはなしのモデルを準備しています",
     "image": "絵のモデルを準備しています",
     "tts": "声のモデルを準備しています",
 }

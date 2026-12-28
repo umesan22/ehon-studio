@@ -13,6 +13,7 @@ FAKE_NAME = "コン"
 FAKE_LOOK = "a small orange fox with a green scarf"
 FAKE_PAGE_TEXT = "コンは もりで どんぐりを みつけました。"
 FAKE_SYNOPSIS_LINE = "コンは もりで どんぐりを みつけた。"
+FAKE_SCENE_PROMPT = "a small orange fox holds an acorn under a big tree in the forest"
 FAKE_IMAGE_COLOR = (240, 228, 200)
 FAKE_IMAGE_STEPS = 4
 FAKE_AUDIO_SAMPLE_RATE = 24000
@@ -94,6 +95,13 @@ class FakeStoryEngine:
             text=FAKE_PAGE_TEXT,
             image_prompt="a small orange fox finds an acorn in the forest",
         )
+
+    def write_image_prompt(
+        self, book: Book, page_index: int, on_progress: ProgressFn | None
+    ) -> str:
+        if on_progress is not None:
+            on_progress(1, 1)
+        return FAKE_SCENE_PROMPT
 
 
 class FakeImageEngine:

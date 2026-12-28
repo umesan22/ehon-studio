@@ -64,6 +64,15 @@ class StoryEngine(Protocol):
         self, book: Book, page_index: int, on_progress: ProgressFn | None
     ) -> PageDraft: ...
 
+    def write_image_prompt(
+        self, book: Book, page_index: int, on_progress: ProgressFn | None
+    ) -> str:
+        """Write only the image prompt of page ``page_index``, which is in ``book.pages``.
+
+        It follows the synopsis line of the page and the page's text as it is now.
+        """
+        ...
+
 
 class ImageEngine(Protocol):
     """Draws one illustration."""
