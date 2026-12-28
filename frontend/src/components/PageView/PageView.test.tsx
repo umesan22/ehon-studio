@@ -97,6 +97,14 @@ function renderPage(
   )
 }
 
+const SYNOPSIS_URL = `${API_BASE}/books/b1/synopsis/1`
+
+function renderWithSynopsis(line: string, page: Page = PAGE, onChanged: () => void = vi.fn<() => void>()) {
+  return render(
+    <PageView bookId="b1" page={page} ageRange="3-5" revision={3} synopsisLine={line} onChanged={onChanged} />,
+  )
+}
+
 function image(): HTMLImageElement {
   return screen.getByRole('img') as HTMLImageElement
 }
@@ -187,6 +195,7 @@ describe('PageView', () => {
 
   it.each([
     ['絵を作り直す', 'image'],
+    ['本文に合わせて絵を作り直す', 'image_prompt'],
     ['文字を入れ直す', 'text'],
     ['読み上げを作り直す', 'audio'],
   ])('%s regenerates %s, follows the job and reloads when done', async (label, target) => {
@@ -492,5 +501,168 @@ describe('PageView', () => {
     expect(screen.queryByRole('button', { name: '本文を編集' })).toBeNull()
     expect(screen.queryByText('読み方を確認してください')).toBeNull()
     expect(screen.queryByLabelText('作り直し')).toBeNull()
+  })
+
+  it('shows no synopsis when the book has none', () => {
+    renderPage()
+
+    expect(screen.queryByRole('region', { name: 'あらすじ' })).toBeNull()
+  })
+
+  it('shows the synopsis line of the page', () => {
+    renderWithSynopsis('きつねが もりを あるく。')
+
+    const synopsis = screen.getByRole('region', { name: 'あらすじ' })
+    expect(within(synopsis).getByText('きつねが もりを あるく。')).toBeDefined()
+    expect(button('あらすじを編集').disabled).toBe(false)
+  })
+
+  it('saves the synopsis line without making the page again', async () => {
+    const calls: Call[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        calls.push({ method: init?.method ?? 'GET', url: String(input), body: JSON.parse(init?.body as string) })
+        return json({})
+      }),
+    )
+    const onChanged = vi.fn<() => void>()
+    renderWithSynopsis('きつねが もりを あるく。', PAGE, onChanged)
+
+    fireEvent.click(button('あらすじを編集'))
+    const field = screen.getByRole('textbox', { name: 'あらすじ' }) as HTMLTextAreaElement
+    expect(field.value).toBe('きつねが もりを あるく。')
+    fireEvent.change(field, { target: { value: ' きつねが かわへ いく。 ' } })
+    fireEvent.click(button('保存'))
+
+    await vi.waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1))
+    expect(calls).toEqual([{ method: 'PUT', url: SYNOPSIS_URL, body: { line: 'きつねが かわへ いく。' } }])
+    expect(FakeEventSource.instances).toHaveLength(0)
+    expect(screen.queryByRole('textbox', { name: 'あらすじ' })).toBeNull()
+  })
+
+  it('makes a line break in the synopsis line a space', () => {
+    renderWithSynopsis('きつねが もりを あるく。')
+
+    fireEvent.click(button('あらすじを編集'))
+    const field = screen.getByRole('textbox', { name: 'あらすじ' }) as HTMLTextAreaElement
+    fireEvent.change(field, { target: { value: 'きつねが\nかわへ いく。' } })
+
+    expect(field.value).toBe('きつねが かわへ いく。')
+  })
+
+  it('cannot save an empty or unchanged synopsis line', () => {
+    renderWithSynopsis('きつねが もりを あるく。')
+
+    fireEvent.click(button('あらすじを編集'))
+    expect(button('保存').disabled).toBe(true)
+    fireEvent.change(screen.getByRole('textbox', { name: 'あらすじ' }), { target: { value: ' 　' } })
+    expect(button('保存').disabled).toBe(true)
+  })
+
+  it('tells why the synopsis line was not saved while a page is being made', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async () => json({ detail: 'book is being generated' }, 409)),
+    )
+    const onChanged = vi.fn<() => void>()
+    renderWithSynopsis('きつねが もりを あるく。', PAGE, onChanged)
+
+    fireEvent.click(button('あらすじを編集'))
+    fireEvent.change(screen.getByRole('textbox', { name: 'あらすじ' }), { target: { value: 'かわへ いく。' } })
+    fireEvent.click(button('保存'))
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '作っている途中のページがあるのであらすじを変えられません',
+    )
+    expect(onChanged).not.toHaveBeenCalled()
+    expect((screen.getByRole('textbox', { name: 'あらすじ' }) as HTMLTextAreaElement).value).toBe('かわへ いく。')
+  })
+
+  it('cannot edit the synopsis line while the page is being made', () => {
+    render(
+      <PageView
+        bookId="b1"
+        page={{ ...PAGE, status: 'running' }}
+        ageRange="3-5"
+        revision={3}
+        synopsisLine="きつねが もりを あるく。"
+        initialJobId="first"
+        onChanged={vi.fn<() => void>()}
+      />,
+    )
+
+    expect(button('あらすじを編集').disabled).toBe(true)
+  })
+
+  it('shows the synopsis line without the edit button on a sample book', () => {
+    render(
+      <PageView
+        bookId="b1"
+        page={PAGE}
+        ageRange="3-5"
+        revision={3}
+        synopsisLine="きつねが もりを あるく。"
+        onChanged={vi.fn<() => void>()}
+        readOnly
+      />,
+    )
+
+    expect(screen.getByText('きつねが もりを あるく。')).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'あらすじを編集' })).toBeNull()
+  })
+
+  it('makes the page again from its text after asking', async () => {
+    const { calls } = fakeServer(['j1'])
+    const confirm = vi.fn<(message?: string) => boolean>(() => true)
+    vi.stubGlobal('confirm', confirm)
+    renderPage()
+
+    fireEvent.click(button('あらすじに沿って本文から作り直す'))
+
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j1/events`))
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      'あらすじに沿って、このページを本文から作り直します。いまの本文は書き換わります。よろしいですか？',
+    )
+    expect(calls).toEqual([{ method: 'POST', url: REGENERATE_URL, body: { target: 'all' } }])
+  })
+
+  it('does not make the page again from its text when it is not confirmed', () => {
+    const { calls } = fakeServer(['j1'])
+    vi.stubGlobal(
+      'confirm',
+      vi.fn<(message?: string) => boolean>(() => false),
+    )
+    renderPage()
+
+    fireEvent.click(button('あらすじに沿って本文から作り直す'))
+
+    expect(calls).toEqual([])
+    expect(FakeEventSource.instances).toHaveLength(0)
+  })
+
+  it('cannot make the page again while the synopsis line is being edited', () => {
+    renderWithSynopsis('きつねが もりを あるく。')
+    const menu = (): HTMLButtonElement[] =>
+      within(screen.getByRole('list', { name: '作り直し' })).getAllByRole('button') as HTMLButtonElement[]
+
+    fireEvent.click(button('あらすじを編集'))
+    expect(menu().every((item) => item.disabled)).toBe(true)
+
+    fireEvent.click(button('やめる'))
+    expect(menu().every((item) => !item.disabled)).toBe(true)
+  })
+
+  it('makes a page without text again from its story without asking', async () => {
+    const { calls } = fakeServer(['j1'])
+    const confirm = vi.fn<(message?: string) => boolean>(() => false)
+    vi.stubGlobal('confirm', confirm)
+    renderPage({ ...PAGE, text: ' ', status: 'failed', failed_stage: 'story' })
+
+    fireEvent.click(button('あらすじに沿って本文から作り直す'))
+
+    await vi.waitFor(() => expect(lastSource().url).toBe(`${API_BASE}/jobs/j1/events`))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(calls).toEqual([{ method: 'POST', url: REGENERATE_URL, body: { target: 'all' } }])
   })
 })

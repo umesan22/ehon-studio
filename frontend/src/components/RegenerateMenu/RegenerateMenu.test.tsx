@@ -15,20 +15,34 @@ describe('RegenerateMenu', () => {
   it('offers to make the audio again when the page has audio', () => {
     render(<RegenerateMenu hasAudio onSelect={vi.fn<(t: RegenerateTarget) => void>()} />)
 
-    expect(labels()).toEqual(['絵を作り直す', '文字を入れ直す', '読み上げを作り直す'])
+    expect(labels()).toEqual([
+      '絵を作り直す',
+      '本文に合わせて絵を作り直す',
+      '文字を入れ直す',
+      '読み上げを作り直す',
+      'あらすじに沿って本文から作り直す',
+    ])
   })
 
   it('offers to add the audio when the page has none', () => {
     render(<RegenerateMenu hasAudio={false} onSelect={vi.fn<(t: RegenerateTarget) => void>()} />)
 
-    expect(labels()).toEqual(['絵を作り直す', '文字を入れ直す', '読み上げを追加する'])
+    expect(labels()).toEqual([
+      '絵を作り直す',
+      '本文に合わせて絵を作り直す',
+      '文字を入れ直す',
+      '読み上げを追加する',
+      'あらすじに沿って本文から作り直す',
+    ])
   })
 
   it.each([
     [true, '絵を作り直す', 'image'],
+    [true, '本文に合わせて絵を作り直す', 'image_prompt'],
     [true, '文字を入れ直す', 'text'],
     [true, '読み上げを作り直す', 'audio'],
     [false, '読み上げを追加する', 'audio'],
+    [true, 'あらすじに沿って本文から作り直す', 'all'],
   ])('passes the target of each item (audio: %s, %s)', (hasAudio, label, target) => {
     const onSelect = vi.fn<(t: RegenerateTarget) => void>()
     render(<RegenerateMenu hasAudio={hasAudio} onSelect={onSelect} />)

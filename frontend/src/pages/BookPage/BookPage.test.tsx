@@ -158,6 +158,40 @@ describe('BookPage', () => {
     expect(await screen.findByRole('heading', { name: 'コンと どんぐり' })).toBeDefined()
   })
 
+  it('shows the synopsis line of each page', async () => {
+    const pages = [1, 2, 3].map((index) => ({ ...DONE_PAGE, index }))
+    const withSynopsis: Book = { ...book(pages), synopsis: '1. もりへ いく。\n2. かわを わたる。\n3. いえに かえる。' }
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(withSynopsis)))
+    renderBookPage()
+    await screen.findByRole('heading', { name: 'キツネの絵本' })
+
+    const lines = screen
+      .getAllByRole('region', { name: 'あらすじ', hidden: true })
+      .map((region) => region.querySelector('p')?.textContent)
+    expect(lines).toEqual(['もりへ いく。', 'かわを わたる。', 'いえに かえる。'])
+  })
+
+  it('shows no synopsis on a page the synopsis has no line of', async () => {
+    const pages = [1, 2, 3].map((index) => ({ ...DONE_PAGE, index }))
+    const short: Book = { ...book(pages), synopsis: '1. もりへ いく。\n2. かわを わたる。' }
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(short)))
+    renderBookPage()
+    await screen.findByRole('heading', { name: 'キツネの絵本' })
+
+    const lines = screen
+      .getAllByRole('region', { name: 'あらすじ', hidden: true })
+      .map((region) => region.querySelector('p')?.textContent)
+    expect(lines).toEqual(['もりへ いく。', 'かわを わたる。'])
+  })
+
+  it('shows no synopsis when the book has none', async () => {
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(book([DONE_PAGE]))))
+    renderBookPage()
+    await screen.findByRole('heading', { name: 'キツネの絵本' })
+
+    expect(screen.queryByRole('region', { name: 'あらすじ', hidden: true })).toBeNull()
+  })
+
   it('notes a text over the guide of the age of the book', async () => {
     const baby: Book = { ...book([DONE_PAGE]), age_range: '0-2' }
     vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(json(baby)))

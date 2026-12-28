@@ -1,0 +1,67 @@
+@use '@/styles/mixins' as *;
+
+.synopsis {
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.label {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.row {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+
+.line {
+  flex: 1;
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.7;
+}
+
+.editButton {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  color: var(--ink-soft);
+
+  &:hover:not(:disabled) {
+    color: var(--ink);
+  }
+}
+
+.edit {
+  display: grid;
+  gap: 8px;
+}
+
+.note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.editActions {
+  display: flex;
+  gap: 8px;
+}
+
+.save {
+  @include primary-button;
+}
+
+.error {
+  @include error-text;
+}

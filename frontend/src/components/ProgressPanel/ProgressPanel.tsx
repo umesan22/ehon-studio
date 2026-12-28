@@ -7,6 +7,7 @@ const FAILED_STAGE_NAMES: Record<string, string> = {
   plan: '主人公作り',
   story: 'おはなし作り',
   reading: '読み方の確認',
+  scene: '絵の場面作り',
   image: '絵を描くところ',
   textlayer: '文字入れ',
   tts: '読み上げの録音',

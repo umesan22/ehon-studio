@@ -1,21 +1,26 @@
 import { useEffect, useId, useState } from 'react'
 import { AGE_LABELS, MAX_CHARS, countChars } from '@/ageRules'
-import { bookFileUrl, cancelJob, editPageText, regeneratePage } from '@/api/books'
+import { bookFileUrl, cancelJob, editPageText, regeneratePage, saveSynopsisLine } from '@/api/books'
 import AudioPlayer from '@/components/AudioPlayer/AudioPlayer'
 import FixReadingDialog from '@/components/FixReadingDialog/FixReadingDialog'
 import ProgressPanel from '@/components/ProgressPanel/ProgressPanel'
 import RegenerateMenu from '@/components/RegenerateMenu/RegenerateMenu'
+import SynopsisLine from '@/components/SynopsisLine/SynopsisLine'
 import type { AgeRange, Page, RegenerateTarget } from '@/types'
 import styles from '@/components/PageView/PageView.module.scss'
 
 const REGENERATE_FAILED_MESSAGE = '作り直せませんでした。サーバーの状態を確かめてください'
 const SAVE_FAILED_MESSAGE = '保存できませんでした。サーバーの状態を確かめてください'
+const REWRITE_CONFIRM =
+  'あらすじに沿って、このページを本文から作り直します。いまの本文は書き換わります。よろしいですか？'
 
 type Props = {
   bookId: string
   page: Page
   ageRange: AgeRange
   revision: number
+  // The synopsis line of the page. Not shown when the book has no synopsis.
+  synopsisLine?: string
   initialJobId?: string
   onChanged: () => void
   // Told whether the page is being saved or made again, and told false when the page goes away.
@@ -34,6 +39,7 @@ function PageView({
   page,
   ageRange,
   revision,
+  synopsisLine,
   initialJobId,
   onChanged,
   onBusyChange,
@@ -45,6 +51,8 @@ function PageView({
   const [error, setError] = useState<string | null>(null)
   const [showPlain, setShowPlain] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
+  // The synopsis line is being edited: the page is not made again with the line saved before.
+  const [editingSynopsis, setEditingSynopsis] = useState(false)
   // The word of the warnings whose reading is being fixed.
   const [fixing, setFixing] = useState<string | null>(null)
 
@@ -80,6 +88,8 @@ function PageView({
   }
 
   async function handleRegenerate(target: RegenerateTarget): Promise<void> {
+    // A page without text, as one whose story failed, has no text to lose.
+    if (target === 'all' && page.text.trim() !== '' && !window.confirm(REWRITE_CONFIRM)) return
     setBusy(true)
     setError(null)
     try {
@@ -119,6 +129,12 @@ function PageView({
       setBusy(false)
     }
     if (started.length > 0) setJobs(started)
+  }
+
+  // Only saved: the page is made again when one of the menu is chosen.
+  async function handleSaveSynopsisLine(line: string): Promise<void> {
+    await saveSynopsisLine(bookId, page.index, line)
+    onChanged()
   }
 
   function handleReadingSaved(): void {
@@ -211,6 +227,16 @@ function PageView({
           </form>
         )}
 
+        {synopsisLine !== undefined && (
+          <SynopsisLine
+            line={synopsisLine}
+            disabled={working}
+            readOnly={readOnly}
+            onSave={handleSaveSynopsisLine}
+            onEditingChange={setEditingSynopsis}
+          />
+        )}
+
         {page.warnings.length > 0 && !readOnly && (
           <section className={styles.callout}>
             <p id={`warnings-${page.index}`}>読み方を確認してください</p>
@@ -267,7 +293,11 @@ function PageView({
             )}
             {page.status === 'failed' && <p className={styles.status}>このページはうまく作れませんでした</p>}
             {page.status === 'canceled' && <p className={styles.status}>このページは作るのをやめました</p>}
-            <RegenerateMenu hasAudio={hasAudio} disabled={busy || draft !== null} onSelect={handleRegenerate} />
+            <RegenerateMenu
+              hasAudio={hasAudio}
+              disabled={busy || draft !== null || editingSynopsis}
+              onSelect={handleRegenerate}
+            />
           </div>
         )}
       </div>
